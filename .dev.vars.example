@@ -1,0 +1,4 @@
+SESSION_SECRET=change-me-to-a-long-random-string
+BASE_URL=http://localhost:8787
+# ANTHROPIC_API_KEY=sk-ant-...
+# AI_FEATURES=1

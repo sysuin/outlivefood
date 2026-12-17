@@ -1,0 +1,22 @@
+name = "outlivefood"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Static files (CSS, logo, client JS) served free from Cloudflare's edge.
+[assets]
+directory = "./public"
+
+[vars]
+# BASE_URL: set to "https://outlivefood.com" once the domain points here. Until then links use the address the page was opened on.
+# Set to "1" (and add the ANTHROPIC_API_KEY secret) to switch on photo import and auto-translate.
+AI_FEATURES = "0"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "outlivefood"
+database_id = "b75dcd06-3325-4045-ba84-67861f9a1a0c"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
