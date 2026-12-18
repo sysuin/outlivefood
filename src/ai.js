@@ -10,7 +10,7 @@ export function aiEnabled(env) {
   return env.AI_FEATURES === '1' && Boolean(env.ANTHROPIC_API_KEY);
 }
 
-async function structured(env, { content, schema, system, effort = 'low' }) {
+export async function structured(env, { content, schema, system, effort = 'low' }) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 180_000 });
   const res = await client.beta.messages.create({
     model: MODEL,

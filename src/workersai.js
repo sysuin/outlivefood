@@ -2,6 +2,7 @@
 // The account gets 10,000 Neurons a day at no charge; we keep a daily estimate in D1 and stop
 // before that allowance, so these features never create a bill.
 import { LANGUAGES, ALLERGENS } from './lib.js';
+import { aiEnabled, structured } from './ai.js';
 
 const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
@@ -14,6 +15,19 @@ const IMAGE_NEURONS = Math.ceil(4 * 4.8 + IMAGE_STEPS * 9.6); // 1024x1024 = 4 t
 export class AiLimitError extends Error {}
 
 export const workersAiOn = (env) => Boolean(env.AI) && env.WORKERS_AI !== '0';
+// Claude writes the text when the owner has switched on the Claude API (AI_FEATURES=1 + ANTHROPIC_API_KEY);
+// photos always come from the free Workers AI allowance.
+const strictSchema = (node) => {
+  if (!node || typeof node !== 'object') return node;
+  const out = { ...node };
+  if (out.type === 'object') {
+    out.additionalProperties = false;
+    out.properties = Object.fromEntries(Object.entries(out.properties || {}).map(([k, v]) => [k, strictSchema(v)]));
+    out.required = Object.keys(out.properties);
+  }
+  if (out.items) out.items = strictSchema(out.items);
+  return out;
+};
 const dailyCap = (env) => Number(env.AI_DAILY_NEURONS) || 9000;
 const today = () => new Date().toISOString().slice(0, 10); // Workers AI limits reset at 00:00 UTC
 
@@ -32,6 +46,7 @@ async function record(env, neurons) {
 }
 
 async function json(env, { system, user, schema, maxTokens }) {
+  if (aiEnabled(env)) return structured(env, { system, content: user, schema: strictSchema(schema), effort: 'low' });
   const estIn = Math.ceil((system.length + user.length) / 3.2);
   await reserve(env, estIn * N_IN + maxTokens * N_OUT);
   const call = (strict) =>
@@ -93,10 +108,10 @@ export async function enrichItem(env, { venue, item, category, others, langs }) 
   const system = `You write menu copy for ${venue.name}, a ${venue.venue_type || 'restaurant'} in Metro Manila, Philippines. Guests include tourists from Korea, China and Japan.
 Rules:
 - Never contradict the owner's facts. Do not invent prices, sizes, awards or ingredients the dish clearly would not have. If unsure, stay general.
-- description: 1-2 vivid, appetising sentences (max 35 words) in natural English. Keep every fact the owner wrote.
+- description: 2-3 vivid, sensory sentences (35-55 words) in warm, natural English, like a great food magazine. Say how it is cooked, its texture and aroma, and why guests love it. Keep every fact the owner wrote.
 - taste: a short "tastes like" phrase, e.g. "Savory, garlicky, a little sweet".
 - portion: e.g. "Good for 1", "Good for sharing (2-3)", "16 oz glass".
-- story: one sentence that helps a foreign guest understand the dish or its Filipino roots. Empty string if nothing useful.
+- story: one or two sentences that help a foreign guest understand the dish, its Filipino roots or how locals eat it (e.g. "Squeeze the calamansi over it and mix with rice"). Empty string if nothing useful.
 - pairs_with: the name of ONE item from the other menu items list that goes well with it, copied exactly. Empty string if none fits.
 - spice: 0 none, 1 mild, 2 medium, 3 hot.
 - allergens: only common allergens the dish very likely contains.
@@ -110,7 +125,7 @@ Rules:
     owner_tags: String(item.tags || '').split(',').filter(Boolean),
     other_menu_items: others.slice(0, 60),
   });
-  const out = await json(env, { system, user, schema, maxTokens: 700 + extra.length * 260 });
+  const out = await json(env, { system, user, schema, maxTokens: 1000 + extra.length * 420 });
   const clip = (s, n) => String(s || '').trim().slice(0, n);
   const translations = {};
   for (const l of extra) {
@@ -136,9 +151,9 @@ Rules:
   };
 }
 
-async function image(env, prompt, seed) {
+async function image(env, prompt) {
   await reserve(env, IMAGE_NEURONS);
-  const res = await env.AI.run(IMAGE_MODEL, { prompt: prompt.slice(0, 2000), steps: IMAGE_STEPS, seed });
+  const res = await env.AI.run(IMAGE_MODEL, { prompt: prompt.slice(0, 2000), steps: IMAGE_STEPS });
   await record(env, IMAGE_NEURONS);
   if (!res || !res.image) throw new Error('No image came back. Please try again.');
   const bin = atob(res.image);
@@ -150,12 +165,12 @@ async function image(env, prompt, seed) {
 export function dishImage(env, { item, prompt }) {
   const p = `${prompt || `${item.name}. ${item.description || ''}`}
 Professional restaurant food photography, served in a stylish Manila restaurant, natural window light, shallow depth of field, 45-degree angle, appetising, sharp focus on the food, clean background. No text, no logos, no people, no hands.`;
-  return image(env, p, (item.id * 7919) % 2147483647);
+  return image(env, p);
 }
 
 export function coverImage(env, { venue, dishes }) {
   const p = `Wide overhead flat-lay photo of a table at ${venue.venue_type || 'restaurant'} in Manila with ${dishes.slice(0, 5).join(', ') || 'Filipino dishes'}, warm natural light, rustic wooden table, linen napkins, editorial food magazine style, rich colour. No text, no logos, no people.`;
-  return image(env, p, (venue.id * 104729) % 2147483647);
+  return image(env, p);
 }
 
 // Translate names and descriptions (categories and items) into the enabled languages.

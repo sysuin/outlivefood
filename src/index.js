@@ -232,16 +232,47 @@ app.post('/api/view', async (c) => {
 });
 app.get('/img/:id', async (c) => {
   const cache = caches.default;
-  const hit = await cache.match(c.req.raw);
+  const key = new Request(`${new URL(c.req.url).origin}/img/${Number(c.req.param('id'))}?v=2`); // v2: photos are now shrunk to WebP
+  const hit = await cache.match(key);
   if (hit) return hit;
-  const img = await q.get(c, 'SELECT mime, data FROM images WHERE id = ?', Number(c.req.param('id')));
+  const id = Number(c.req.param('id'));
+  const img = await q.get(c, 'SELECT mime, data FROM images WHERE id = ?', id);
   if (!img) return c.notFound();
-  const res = new Response(new Uint8Array(img.data), {
-    headers: { 'content-type': img.mime, 'cache-control': 'public, max-age=31536000, immutable' },
+  let [mime, data] = [img.mime, new Uint8Array(img.data)];
+  // Big photos (AI photos are ~600 KB) are shrunk once to a 900px WebP and saved back, so guests on mobile data load them fast.
+  if (data.byteLength > 250 * 1024 && c.env.IMAGES) {
+    try {
+      const small = await shrinkImage(c.env, data);
+      if (small && small.byteLength < data.byteLength) {
+        [mime, data] = ['image/webp', small];
+        c.executionCtx.waitUntil(q.run(c, 'UPDATE images SET mime = ?, data = ? WHERE id = ?', mime, data, id).catch(() => {}));
+      }
+    } catch (e) {
+      console.error('shrink failed', e);
+    }
+  }
+  const res = new Response(data, {
+    headers: { 'content-type': mime, 'cache-control': 'public, max-age=31536000, immutable' },
   });
-  c.executionCtx.waitUntil(cache.put(c.req.raw, res.clone()));
+  c.executionCtx.waitUntil(cache.put(key, res.clone()));
   return res;
 });
+
+async function shrinkImage(env, bytes) {
+  const out = await env.IMAGES.input(new Response(bytes).body).transform({ width: 900, fit: 'scale-down' }).output({ format: 'image/webp', quality: 80 });
+  return new Uint8Array(await out.response().arrayBuffer());
+}
+async function storeAiImage(c, venueId, bytes) {
+  let [mime, data] = ['image/jpeg', bytes];
+  if (c.env.IMAGES) {
+    try {
+      [mime, data] = ['image/webp', await shrinkImage(c.env, bytes)];
+    } catch (e) {
+      console.error('shrink failed', e);
+    }
+  }
+  return q.run(c, 'INSERT INTO images (venue_id, mime, data, created_at) VALUES (?, ?, ?, ?)', venueId, mime, data, now());
+}
 
 // ---------- Owner dashboard ----------
 const admin = new Hono();
@@ -481,7 +512,7 @@ admin.post('/items/:id/enhance', async (c) => {
     let photo = false;
     if (b.photo !== '0' && (!item.image_id || item.image_ai)) {
       const bytes = await dishImage(c.env, { item: { ...item, description: out ? out.description : item.description }, prompt: out && out.imagePrompt });
-      const img = await q.run(c, 'INSERT INTO images (venue_id, mime, data, created_at) VALUES (?, ?, ?, ?)', v.id, 'image/jpeg', bytes, now());
+      const img = await storeAiImage(c, v.id, bytes);
       await q.run(c, 'UPDATE items SET image_id = ?, image_ai = 1 WHERE id = ?', img.id, item.id);
       if (item.image_id && item.image_ai) await q.run(c, 'DELETE FROM images WHERE id = ? AND venue_id = ?', item.image_id, v.id);
       photo = img.id;
@@ -497,7 +528,7 @@ admin.post('/venue/cover-ai', async (c) => {
   const dishes = await q.all(c, "SELECT name FROM items WHERE venue_id = ? ORDER BY (tags LIKE '%bestseller%') DESC, sort LIMIT 5", v.id);
   try {
     const bytes = await coverImage(c.env, { venue: v, dishes: dishes.map((d) => d.name) });
-    const img = await q.run(c, 'INSERT INTO images (venue_id, mime, data, created_at) VALUES (?, ?, ?, ?)', v.id, 'image/jpeg', bytes, now());
+    const img = await storeAiImage(c, v.id, bytes);
     await q.run(c, 'UPDATE venues SET cover_image_id = ?, cover_ai = 1 WHERE id = ?', img.id, v.id);
     await flash(c, 'ok', 'New cover photo made. Not quite right? Generate again or upload your own.');
   } catch (e) {

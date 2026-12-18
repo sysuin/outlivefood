@@ -30,5 +30,9 @@ migrations_dir = "migrations"
 [ai]
 binding = "AI"
 
+# Shrinks big photos once to WebP (Images free plan: 5,000 unique transformations a month).
+[images]
+binding = "IMAGES"
+
 [observability]
 enabled = true
