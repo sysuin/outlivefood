@@ -513,7 +513,7 @@ admin.post('/items/:id/enhance', async (c) => {
       let tags = String(item.tags || '').split(',').filter(Boolean);
       if (out.details.spice >= 2 && !tags.includes('spicy')) tags.push('spicy');
       await q.run(c, 'UPDATE items SET description = ?, details = ?, translations = ?, tags = ? WHERE id = ?',
-        out.description, JSON.stringify({ ...L.parseJSON(item.details, {}), ...out.details }), JSON.stringify(tr), tags.join(','), item.id);
+        out.description, JSON.stringify(((old) => ({ ...old, ...out.details, source_description: old.source_description || out.details.source_description }))(L.parseJSON(item.details, {}))), JSON.stringify(tr), tags.join(','), item.id);
     }
     let photo = false;
     if (b.photo !== '0' && (!item.image_id || item.image_ai)) {
