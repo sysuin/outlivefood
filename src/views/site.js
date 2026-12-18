@@ -1,44 +1,118 @@
 import { html } from 'hono/html';
 import { PLANS, VENUE_TYPES, TRIAL_DAYS } from '../lib.js';
 
-export function home() {
+export function home({ dishes = [] } = {}) {
+  const hero = dishes.find((d) => d.details && d.details.taste) || dishes[0];
+  const hd = (hero && hero.details) || {};
+  const chili = (n) => html`<span class="chili">${'🌶'.repeat(n)}<i>${'🌶'.repeat(3 - n)}</i></span>`;
   return html`
-<section class="hero">
+<section class="lp-hero">
   <div class="wrap">
     <div>
-      <span class="eyebrow">QR menus for the Philippines</span>
+      <span class="eyebrow light">QR menus for restaurants, cafes, bars and resorts in the Philippines</span>
       <h1>Menus that outlive the paper.</h1>
-      <p class="lede">Print one QR code per table, once. Change prices, sell out dishes and add Korean, Chinese or Japanese menus from your phone, and every table updates instantly.</p>
-      <div class="row" style="margin-top:22px">
-        <a class="btn lg" href="/signup">Start your free trial</a>
-        <a class="btn ghost lg" href="/m/demo">See a live demo</a>
+      <p class="lede">One QR per table, printed once. A beautiful photo menu in five languages, written and photographed by AI, that you update from your phone in seconds.</p>
+      <div class="row" style="margin-top:26px">
+        <a class="btn lg" href="/signup">Start your ${TRIAL_DAYS}-day free trial</a>
+        <a class="btn ghost-light lg" href="/m/demo">Open the live demo →</a>
       </div>
-      <p class="muted small" style="margin-top:14px">${TRIAL_DAYS} days free, no card needed. No app for guests to download. No commission, ever.</p>
+      <ul class="ticks"><li>No card needed</li><li>No app for guests</li><li>No commission, ever</li></ul>
     </div>
-    <div class="phone" aria-label="Live demo menu"><iframe src="/m/demo?preview=1" title="Demo menu" loading="lazy"></iframe></div>
+    <div class="phone-stage">
+      <div class="phone"><iframe src="/m/demo?preview=1" title="Live demo menu" loading="lazy"></iframe></div>
+      <div class="float f1"><i style="grid-row:span 2;font-style:normal;font-size:1.3rem">✨</i><b>AI wrote this dish</b><span>description, taste, allergens</span></div>
+      <div class="float f2"><i style="grid-row:span 2;font-style:normal;font-size:1.3rem">🌏</i><b>한국어 · 中文 · 日本語</b><span>one tap for guests</span></div>
+      <div class="float f3"><i style="grid-row:span 2;font-style:normal;font-size:1.3rem">✅</i><b>Sold out: Sisig</b><span>updated on every table</span></div>
+    </div>
   </div>
 </section>
 
-<section class="section alt">
+${dishes.length >= 4
+  ? html`<section class="reel" aria-label="Dishes from our demo menu"><div class="reel-track">${[...dishes, ...dishes].map(
+      (d) => html`<figure><img src="${d.img}" alt="" loading="lazy"><figcaption>${d.name}</figcaption></figure>`
+    )}</div></section>`
+  : ''}
+
+<section class="section">
   <div class="wrap">
-    <h2>Guests hate most QR menus. Ours fixes why.</h2>
-    <p class="lede">In a Toast survey of 850 diners, the top complaints were tiny text, slow pages and unreliable tech. Those are product problems, so we solved them.</p>
+    <div class="center narrow" style="margin:0 auto">
+      <span class="eyebrow">Why guests love it</span>
+      <h2>Guests hate most QR menus. Ours fixes why.</h2>
+      <p class="lede" style="margin:0 auto">In a Toast survey of 850 diners, the top complaints were tiny text, slow pages and unreliable tech. Those are product problems, so we solved them.</p>
+    </div>
+    <div class="fixes">
+      <div><s>Tiny text and PDF menus</s><b>Big type, real photos, one-tap text size</b></div>
+      <div><s>Slow pages and app downloads</s><b>Opens in about two seconds in any browser</b></div>
+      <div><s>"What is this dish?"</s><b>Every dish explained, in the guest's language</b></div>
+    </div>
+  </div>
+</section>
+
+<section class="section alt" id="ai">
+  <div class="wrap ai-grid">
+    <div>
+      <span class="eyebrow">AI menu writer</span>
+      <h2>Type three words. Get a dish guests can't resist.</h2>
+      <p class="lede">Our AI turns your short notes into mouth-watering descriptions, taste notes, spice levels, allergens, pairings and a photo, then translates it all into Filipino, Korean, Chinese and Japanese. You check it and edit anything.</p>
+      <div class="typed"><span class="muted small">You type</span><div><b>${hero ? hero.name : 'Tapsilog'}</b> · ${hd.source_description || 'beef tapa, egg, rice'} · ${hero ? hero.price : '₱225'}</div></div>
+      <ul class="ticks dark"><li>Never replaces your own photos</li><li>AI photos are labelled "illustrative" for guests</li><li>Included in every plan</li></ul>
+    </div>
+    <div class="sheet-demo" aria-label="What guests see">
+      ${hero && hero.img ? html`<div class="sd-img"><img src="${hero.img}" alt="" loading="lazy"><small>Illustrative image</small></div>` : ''}
+      <div class="sd-body">
+        <h3>${hero ? hero.name : 'Tapsilog'}</h3>
+        <div class="sd-price">${hero ? hero.price : '₱225'}</div>
+        <p>${hero && hero.desc ? hero.desc : 'Tender cured beef tapa, seared until caramelised, with garlicky sinangag and a runny sunny-side-up egg.'}</p>
+        <div class="sd-facts">
+          <div class="w"><b>Tastes like</b>${hd.taste || 'Savory, garlicky, a little sweet'}</div>
+          <div><b>Spice</b>${chili(Number(hd.spice) || 1)}</div>
+          <div><b>Portion</b>${hd.portion || 'Good for 1'}</div>
+          ${hd.allergens && hd.allergens.length ? html`<div class="w"><b>Allergens</b>${hd.allergens.map((a) => a[0].toUpperCase() + a.slice(1)).join(' · ')}</div>` : ''}
+        </div>
+        ${hd.story ? html`<div class="sd-story"><b>About this dish</b>${hd.story}</div>` : ''}
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <span class="eyebrow">Everything in one place</span>
+    <h2>Built for busy owners, not IT teams</h2>
     <div class="features">
-      <div class="feature"><div class="ico">🔎</div><h3>Big, clear, fast</h3><p class="muted">Photo-first menu in large type with a one-tap text-size button. Opens in under two seconds on mobile data.</p></div>
-      <div class="feature"><div class="ico">✨</div><h3>AI that sells your dishes</h3><p class="muted">One tap writes mouth-watering descriptions, taste notes, spice levels, allergens and pairings, and creates photos for dishes that don't have one.</p></div>
-      <div class="feature"><div class="ico">🌏</div><h3>Five languages</h3><p class="muted">English, Filipino, Korean, Chinese and Japanese. Guests switch with one tap; you edit any wording.</p></div>
-      <div class="feature"><div class="ico">🪧</div><h3>One QR, forever</h3><p class="muted">Each table gets a permanent code on your own link. Change the whole menu and the printed stands still work.</p></div>
-      <div class="feature"><div class="ico">⏱</div><h3>Run it from your phone</h3><p class="muted">Mark a dish sold out in one tap, edit prices, and set breakfast, lunch or happy-hour menus that show at the right time.</p></div>
-      <div class="feature"><div class="ico">📊</div><h3>See what sells</h3><p class="muted">Scans by table and hour, and which dishes guests look at most, so you know what to push at lunch.</p></div>
+      <div class="feature"><div class="ico">🪧</div><h3>One QR per table, forever</h3><p class="muted">Each table gets a permanent code. Change the whole menu and the printed stands still work.</p></div>
+      <div class="feature"><div class="ico">⏱</div><h3>Run it from your phone</h3><p class="muted">Sell out a dish in one tap, edit prices, and set breakfast or happy-hour menus that show at the right time.</p></div>
+      <div class="feature"><div class="ico">🌏</div><h3>Five languages</h3><p class="muted">English, Filipino, Korean, Chinese and Japanese, with every button and label translated too.</p></div>
+      <div class="feature"><div class="ico">📸</div><h3>Photo import</h3><p class="muted">Snap your paper menu and get a digital menu to check, instead of typing it all in.</p></div>
+      <div class="feature"><div class="ico">📶</div><h3>Everything in one scan</h3><p class="muted">Wi-Fi password, hours, map, Messenger, Viber, Instagram and your Google review button.</p></div>
+      <div class="feature"><div class="ico">🎨</div><h3>Your brand</h3><p class="muted">Your logo, colours, cover photo and your own menu link. Dark mode included.</p></div>
+    </div>
+    <p style="margin-top:22px"><a href="/features">See the full feature list →</a></p>
+  </div>
+</section>
+
+<section class="section dark-band">
+  <div class="wrap ai-grid">
+    <div>
+      <span class="eyebrow light">Analytics</span>
+      <h2>Know what sells, and when</h2>
+      <p class="lede">See menu opens by day and hour, your busiest tables, the dishes guests look at most and which languages they read in. Use it to plan staff, push bestsellers and fix dishes nobody notices.</p>
+      <a class="btn ghost-light" href="/features#analytics">See the analytics</a>
+    </div>
+    <div class="mini-dash">
+      <div class="md-k"><div><span>Menu opens</span><b>972</b></div><div><span>Dish taps</span><b>1,846</b></div><div><span>Non-English</span><b>39%</b></div></div>
+      <div class="bars">${[3, 9, 14, 8, 6, 18, 31, 27, 10, 6, 7, 12, 24, 29, 22, 11].map((n) => html`<div class="b" style="height:${(n / 31) * 100}%"></div>`)}</div>
+      <p class="md-cap">Busiest hours, sample data</p>
     </div>
   </div>
 </section>
 
 <section class="section" id="how">
   <div class="wrap">
+    <span class="eyebrow">How it works</span>
     <h2>Live in ten minutes</h2>
     <div class="steps">
-      <div class="step"><h3>Add your menu</h3><p class="muted">Type it in, or snap a photo of your paper menu and we turn it into a digital one for you to check.</p></div>
+      <div class="step"><h3>Add your menu</h3><p class="muted">Type it in or snap a photo of your paper menu. AI fills in descriptions, photos and translations.</p></div>
       <div class="step"><h3>Print your table QR codes</h3><p class="muted">Download print-ready table cards with your name on them, one per table, room or poolside spot.</p></div>
       <div class="step"><h3>Guests scan and browse</h3><p class="muted">No app, no sign-up. The menu opens in any phone browser, in the guest's language.</p></div>
     </div>
@@ -51,17 +125,30 @@ export function home() {
     <div class="stats">
       <div><div class="stat">64.7%</div><p class="muted">of retail payments were digital in 2025, and QR Ph passed cards. Guests already scan at the table.</p></div>
       <div><div class="stat">~25%</div><p class="muted">is what delivery apps take per order. We charge a flat monthly price and never take a commission.</p></div>
-      <div><div class="stat">${TRIAL_DAYS} days</div><p class="muted">free to try everything. Our flat peso plans are published, with no sales call needed to see the price.</p></div>
+      <div><div class="stat">₱499</div><p class="muted">a month for the full menu plan, after a ${TRIAL_DAYS}-day free trial. Prices are published, with no sales call needed.</p></div>
     </div>
   </div>
 </section>
 
-<section class="section">
+<section class="section" id="faq">
+  <div class="wrap narrow">
+    <h2>Questions owners ask</h2>
+    <div class="faq">
+      <details><summary>Do guests need to download an app?</summary><p>No. They scan the QR with their phone camera and the menu opens in the browser.</p></details>
+      <details><summary>What happens to my QR codes if I change the menu?</summary><p>Nothing. Each code is permanent, so you print once and update the menu as often as you like.</p></details>
+      <details><summary>Is the AI accurate?</summary><p>It keeps every fact you write and never invents prices. You review and can edit every word. AI photos are marked "illustrative" so guests aren't misled, and you can upload your own at any time.</p></details>
+      <details><summary>Which languages are included?</summary><p>English, Filipino, Korean, Chinese and Japanese, on every paid plan.</p></details>
+      <details><summary>Can guests order and pay from the table?</summary><p>That's our Order and Pay plan, which is in development. <a href="/demo">Book a demo</a> to hear when it's ready for your venue.</p></details>
+      <details><summary>What happens after the free trial?</summary><p>You pick a plan, from ₱499 a month. No card is needed to start, and there's no contract.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="section cta-band">
   <div class="wrap center narrow">
-    <span class="eyebrow">We set it up with you</span>
-    <h2>Rather have us do it?</h2>
-    <p class="lede" style="margin:0 auto 20px">Book a 15-minute demo. We'll photograph your paper menu, build your digital menu with you and bring printed QR table stands.</p>
-    <div class="row" style="justify-content:center"><a class="btn lg" href="/signup">Start your free trial</a><a class="btn ghost lg" href="/demo">Book a demo</a></div>
+    <h2>Your new menu could be live before lunch</h2>
+    <p class="lede" style="margin:0 auto 22px">Try everything free for ${TRIAL_DAYS} days. No card needed. Or book a demo and we'll set it up with you, QR stands included.</p>
+    <div class="row" style="justify-content:center"><a class="btn lg" href="/signup">Start your free trial</a><a class="btn ghost-light lg" href="/demo">Book a demo</a></div>
   </div>
 </section>`;
 }

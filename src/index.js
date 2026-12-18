@@ -85,7 +85,13 @@ function render(c, title, body, opts = {}, status = 200) {
 }
 
 // ---------- Marketing site ----------
-app.get('/', (c) => render(c, 'Outlive Food: QR menus for restaurants in the Philippines', site.home()));
+app.get('/', async (c) => {
+  // Real dishes from the demo menu (AI photos and details) for the photo reel and the AI showcase.
+  const rows = await q.all(c, `SELECT i.name, i.description, i.price_cents, i.image_id, i.details FROM items i JOIN venues v ON v.id = i.venue_id
+    WHERE v.slug = 'demo' AND i.image_id IS NOT NULL ORDER BY (i.tags LIKE '%bestseller%') DESC, i.sort, i.id LIMIT 12`).catch(() => []);
+  const dishes = rows.map((r) => ({ name: r.name, desc: r.description, price: L.formatPeso(r.price_cents), img: `/img/${r.image_id}`, details: L.parseJSON(r.details, {}) }));
+  return render(c, 'Outlive Food: QR menus for restaurants in the Philippines', site.home({ dishes }));
+});
 app.get('/pricing', (c) => render(c, 'Pricing · Outlive Food', site.pricing()));
 app.get('/features', (c) => render(c, 'Features and analytics · Outlive Food', site.features()));
 // Book a demo. /pilot stays as an alias because printed flyers point there.
