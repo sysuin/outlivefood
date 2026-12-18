@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import QRCode from 'qrcode';
 import * as L from './lib.js';
 import { aiEnabled, extractMenu, translateEntries } from './ai.js';
+import { workersAiOn, usageToday, enrichItem, dishImage, coverImage, translateEntriesFree, AiLimitError } from './workersai.js';
 import { hashPassword, verifyPassword, readSession, writeSession, clearSession } from './auth.js';
 import { page } from './views/layout.js';
 import * as site from './views/site.js';
@@ -86,24 +87,28 @@ function render(c, title, body, opts = {}, status = 200) {
 // ---------- Marketing site ----------
 app.get('/', (c) => render(c, 'Outlive Food: QR menus for restaurants in the Philippines', site.home()));
 app.get('/pricing', (c) => render(c, 'Pricing · Outlive Food', site.pricing()));
-app.get('/pilot', (c) => render(c, 'Join the Makati pilot · Outlive Food', site.pilot({ sent: false })));
-app.post('/pilot', async (c) => {
+// Book a demo. /pilot stays as an alias because printed flyers point there.
+app.get('/pilot', (c) => c.redirect('/demo', 301));
+app.get('/demo', (c) => render(c, 'Book a demo · Outlive Food', site.demo({ sent: false })));
+const saveLead = async (c) => {
   const b = await c.req.parseBody();
-  if (b.website) return c.redirect('/pilot');
+  if (b.website) return c.redirect('/demo');
   if (!b.name || (!b.email && !b.phone)) {
-    return render(c, 'Join the Makati pilot · Outlive Food', site.pilot({ form: b, error: 'Please add your name and an email or mobile number.' }), {}, 400);
+    return render(c, 'Book a demo · Outlive Food', site.demo({ form: b, error: 'Please add your name and an email or mobile number.' }), {}, 400);
   }
   await q.run(
     c,
     'INSERT INTO leads (name, email, phone, venue_name, area, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     String(b.name).slice(0, 191), nul(b.email), nul(b.phone), nul(b.venue_name), nul(b.area), String(b.message || '').slice(0, 2000), now()
   );
-  return render(c, 'Thanks · Outlive Food', site.pilot({ sent: true }));
-});
+  return render(c, 'Thanks · Outlive Food', site.demo({ sent: true }));
+};
+app.post('/demo', saveLead);
+app.post('/pilot', saveLead);
 app.get('/privacy', (c) => render(c, 'Privacy · Outlive Food', site.privacy()));
 app.get('/robots.txt', (c) => c.text(`User-agent: *\nDisallow: /admin\nDisallow: /t/\nSitemap: ${baseUrl(c)}/sitemap.xml\n`));
 app.get('/sitemap.xml', (c) => {
-  const urls = ['/', '/pricing', '/pilot', '/m/demo'].map((u) => `<url><loc>${baseUrl(c)}${u}</loc></url>`).join('');
+  const urls = ['/', '/pricing', '/demo', '/m/demo'].map((u) => `<url><loc>${baseUrl(c)}${u}</loc></url>`).join('');
   return c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, 200, { 'content-type': 'application/xml' });
 });
 app.get('/healthz', async (c) => c.json({ ok: Boolean(await q.get(c, 'SELECT 1 AS ok')) }));
@@ -134,7 +139,7 @@ app.post('/signup', async (c) => {
   const venue = await q.run(
     c,
     'INSERT INTO venues (user_id, slug, name, venue_type, plan, plan_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    user.id, slug, venueName, type, 'pilot', now() + 30 * 86400000, now()
+    user.id, slug, venueName, type, 'trial', now() + L.TRIAL_DAYS * 86400000, now()
   );
   const stmt = c.env.DB.prepare('INSERT INTO venue_tables (venue_id, code, label, created_at) VALUES (?, ?, ?, ?)');
   await c.env.DB.batch([1, 2, 3, 4, 5].map((n) => stmt.bind(venue.id, L.tableCode(), `Table ${n}`, now())));
@@ -194,6 +199,7 @@ async function serveMenu(c, venue, table) {
       tr,
       plan: L.planOf(venue),
       logoUrl: venue.logo_image_id ? `/img/${venue.logo_image_id}` : null,
+      coverUrl: venue.cover_image_id ? `/img/${venue.cover_image_id}` : null,
       pathBase: c.req.path,
     })
   );
@@ -273,7 +279,7 @@ admin.get('/', async (c) => {
   return R(c, 'Dashboard', 'dashboard', A.dashboard({ v, base: baseUrl(c), scans7: scans7.n, items: items.n, tables: tables.n, steps }));
 });
 
-admin.get('/venue', (c) => R(c, 'Venue settings', 'venue', A.venueForm({ v: V(c), logoUrl: V(c).logo_image_id ? `/img/${V(c).logo_image_id}` : null })));
+admin.get('/venue', (c) => R(c, 'Venue settings', 'venue', A.venueForm({ v: V(c), logoUrl: V(c).logo_image_id ? `/img/${V(c).logo_image_id}` : null, aiOn: workersAiOn(c.env) })));
 admin.post('/venue', async (c) => {
   const v = V(c);
   const b = await c.req.parseBody({ all: true });
@@ -286,10 +292,13 @@ admin.post('/venue', async (c) => {
     slug = v.slug;
   }
   const logoId = (await saveImage(c, b.logo)) || v.logo_image_id;
+  const coverUp = await saveImage(c, b.cover);
+  let [coverId, coverAi] = coverUp ? [coverUp, 0] : [v.cover_image_id, v.cover_ai];
+  if (b.remove_cover) [coverId, coverAi] = [null, 0];
   await q.run(
     c,
     `UPDATE venues SET name = ?, slug = ?, venue_type = ?, tagline = ?, address = ?, map_url = ?, phone = ?, messenger = ?, viber = ?,
-     instagram = ?, facebook = ?, google_review_url = ?, wifi_name = ?, wifi_password = ?, hours = ?, languages = ?, theme_color = ?, logo_image_id = ? WHERE id = ?`,
+     instagram = ?, facebook = ?, google_review_url = ?, wifi_name = ?, wifi_password = ?, hours = ?, languages = ?, theme_color = ?, logo_image_id = ?, cover_image_id = ?, cover_ai = ? WHERE id = ?`,
     String(b.name || v.name).trim().slice(0, 120) || v.name,
     slug,
     L.VENUE_TYPES.includes(b.venue_type) ? b.venue_type : v.venue_type,
@@ -299,13 +308,15 @@ admin.post('/venue', async (c) => {
     uniq.join(','),
     /^#[0-9a-f]{6}$/i.test(b.theme_color || '') ? b.theme_color : v.theme_color,
     logoId,
+    coverId,
+    coverAi,
     v.id
   );
   await flash(c, msg.type, msg.msg);
   return c.redirect('/admin/venue');
 });
 
-admin.get('/menu', async (c) => R(c, 'Menu', 'menu', A.menuPage({ v: V(c), categories: await loadMenu(c, V(c).id), aiOn: aiEnabled(c.env) })));
+admin.get('/menu', async (c) => R(c, 'Menu', 'menu', A.menuPage({ v: V(c), categories: await loadMenu(c, V(c).id), aiOn: aiEnabled(c.env) || workersAiOn(c.env), freeAi: workersAiOn(c.env) ? await usageToday(c.env) : null })));
 admin.post('/categories', async (c) => {
   const b = await c.req.parseBody();
   const name = String(b.name || '').trim().slice(0, 120);
@@ -371,6 +382,21 @@ function itemFields(b, v) {
     translations: JSON.stringify(translations),
   };
 }
+// Guest details (taste, portion, story, pairs with, spice, allergens) edited on the item form.
+function detailFields(b, old) {
+  const d = L.parseJSON(old, {});
+  for (const k of ['taste', 'portion', 'story', 'pairs_with']) d[k] = String(b[k] || '').trim().slice(0, k === 'story' ? 300 : 120);
+  d.spice = Math.max(0, Math.min(3, Number(b.spice) || 0));
+  d.allergens = [].concat(b.allergens || []).filter((a) => L.ALLERGENS.includes(a));
+  return JSON.stringify(d);
+}
+// Keep translated detail fields when the form only edits name and description.
+function mergeTranslations(newJson, oldJson) {
+  const n = L.parseJSON(newJson, {});
+  const o = L.parseJSON(oldJson, {});
+  for (const l of Object.keys(n)) n[l] = { ...(o[l] || {}), ...n[l] };
+  return JSON.stringify(n);
+}
 admin.get('/items/new', (c) => itemPage(c, { category_id: Number(c.req.query('category')) || null, tags: '', translations: '{}' }));
 admin.post('/items', async (c) => {
   const v = V(c);
@@ -381,8 +407,8 @@ admin.post('/items', async (c) => {
   const imageId = await saveImage(c, b.photo);
   const max = await q.get(c, 'SELECT COALESCE(MAX(sort), 0) AS m FROM items WHERE category_id = ?', cat.id);
   const r = await q.run(c,
-    'INSERT INTO items (venue_id, category_id, name, description, price_cents, tags, sold_out, image_id, sort, translations) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    v.id, cat.id, f.name, f.description, f.price_cents, f.tags, f.sold_out, imageId, max.m + 1, f.translations);
+    'INSERT INTO items (venue_id, category_id, name, description, price_cents, tags, sold_out, image_id, sort, translations, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    v.id, cat.id, f.name, f.description, f.price_cents, f.tags, f.sold_out, imageId, max.m + 1, f.translations, detailFields(b, null));
   await flash(c, 'ok', `Added ${f.name}.`);
   return c.redirect(b.again ? `/admin/items/new?category=${cat.id}` : `/admin/menu#item-${r.id}`);
 });
@@ -397,10 +423,12 @@ admin.post('/items/:id', async (c) => {
   const b = await c.req.parseBody({ all: true });
   const cat = await q.get(c, 'SELECT id FROM categories WHERE id = ? AND venue_id = ?', Number(b.category_id), v.id);
   const f = itemFields(b, v);
-  let imageId = (await saveImage(c, b.photo)) || item.image_id;
-  if (b.remove_photo) imageId = null;
-  await q.run(c, 'UPDATE items SET category_id = ?, name = ?, description = ?, price_cents = ?, tags = ?, sold_out = ?, image_id = ?, translations = ? WHERE id = ?',
-    cat ? cat.id : item.category_id, f.name, f.description, f.price_cents, f.tags, f.sold_out, imageId, f.translations, item.id);
+  const uploaded = await saveImage(c, b.photo);
+  let imageId = uploaded || item.image_id;
+  let imageAi = uploaded ? 0 : item.image_ai;
+  if (b.remove_photo) [imageId, imageAi] = [null, 0];
+  await q.run(c, 'UPDATE items SET category_id = ?, name = ?, description = ?, price_cents = ?, tags = ?, sold_out = ?, image_id = ?, image_ai = ?, translations = ?, details = ? WHERE id = ?',
+    cat ? cat.id : item.category_id, f.name, f.description, f.price_cents, f.tags, f.sold_out, imageId, imageAi, mergeTranslations(f.translations, item.translations), detailFields(b, item.details), item.id);
   await flash(c, 'ok', `Saved ${f.name}.`);
   return c.redirect('/admin/menu#item-' + item.id);
 });
@@ -420,6 +448,62 @@ admin.post('/items/:id/price', async (c) => {
   const b = await c.req.parseBody();
   await q.run(c, 'UPDATE items SET price_cents = ? WHERE id = ? AND venue_id = ?', L.parsePeso(b.price), Number(c.req.param('id')), V(c).id);
   return c.json({ ok: true });
+});
+
+// AI enhance (free Workers AI allowance): richer description, guest details, translations, and an
+// illustrative photo when the owner hasn't uploaded one. Never replaces an owner's own photo.
+const aiFail = (c, e) => {
+  if (!(e instanceof AiLimitError)) console.error('ai failed', e);
+  return c.json({ ok: false, limit: e instanceof AiLimitError, error: e instanceof AiLimitError ? e.message : 'The AI could not finish this one. Please try again.' }, e instanceof AiLimitError ? 429 : 502);
+};
+admin.post('/items/:id/enhance', async (c) => {
+  if (!workersAiOn(c.env)) return c.json({ ok: false, error: 'AI is not available.' }, 400);
+  const v = V(c);
+  const item = await q.get(c, 'SELECT * FROM items WHERE id = ? AND venue_id = ?', Number(c.req.param('id')), v.id);
+  if (!item) return c.json({ ok: false }, 404);
+  const b = await c.req.parseBody();
+  const [category, others] = await Promise.all([
+    q.get(c, 'SELECT name FROM categories WHERE id = ?', item.category_id),
+    q.all(c, 'SELECT name FROM items WHERE venue_id = ? AND id != ? ORDER BY sort, id LIMIT 80', v.id, item.id),
+  ]);
+  try {
+    let out = null;
+    if (b.text !== '0') {
+      out = await enrichItem(c.env, { venue: v, item, category, others: others.map((o) => o.name), langs: L.venueLanguages(v) });
+      const tr = L.parseJSON(item.translations, {});
+      for (const [l, t] of Object.entries(out.translations)) tr[l] = { ...(tr[l] || {}), ...t };
+      let tags = String(item.tags || '').split(',').filter(Boolean);
+      if (out.details.spice >= 2 && !tags.includes('spicy')) tags.push('spicy');
+      await q.run(c, 'UPDATE items SET description = ?, details = ?, translations = ?, tags = ? WHERE id = ?',
+        out.description, JSON.stringify({ ...L.parseJSON(item.details, {}), ...out.details }), JSON.stringify(tr), tags.join(','), item.id);
+    }
+    let photo = false;
+    if (b.photo !== '0' && (!item.image_id || item.image_ai)) {
+      const bytes = await dishImage(c.env, { item: { ...item, description: out ? out.description : item.description }, prompt: out && out.imagePrompt });
+      const img = await q.run(c, 'INSERT INTO images (venue_id, mime, data, created_at) VALUES (?, ?, ?, ?)', v.id, 'image/jpeg', bytes, now());
+      await q.run(c, 'UPDATE items SET image_id = ?, image_ai = 1 WHERE id = ?', img.id, item.id);
+      if (item.image_id && item.image_ai) await q.run(c, 'DELETE FROM images WHERE id = ? AND venue_id = ?', item.image_id, v.id);
+      photo = img.id;
+    }
+    return c.json({ ok: true, id: item.id, description: out ? out.description : item.description, photo, usage: await usageToday(c.env) });
+  } catch (e) {
+    return aiFail(c, e);
+  }
+});
+admin.post('/venue/cover-ai', async (c) => {
+  if (!workersAiOn(c.env)) return c.redirect('/admin/venue');
+  const v = V(c);
+  const dishes = await q.all(c, "SELECT name FROM items WHERE venue_id = ? ORDER BY (tags LIKE '%bestseller%') DESC, sort LIMIT 5", v.id);
+  try {
+    const bytes = await coverImage(c.env, { venue: v, dishes: dishes.map((d) => d.name) });
+    const img = await q.run(c, 'INSERT INTO images (venue_id, mime, data, created_at) VALUES (?, ?, ?, ?)', v.id, 'image/jpeg', bytes, now());
+    await q.run(c, 'UPDATE venues SET cover_image_id = ?, cover_ai = 1 WHERE id = ?', img.id, v.id);
+    await flash(c, 'ok', 'New cover photo made. Not quite right? Generate again or upload your own.');
+  } catch (e) {
+    if (!(e instanceof AiLimitError)) console.error('cover failed', e);
+    await flash(c, 'error', e instanceof AiLimitError ? e.message : 'Could not make a cover photo. Please try again.');
+  }
+  return c.redirect('/admin/venue#cover');
 });
 
 // Photo import and auto-translate (off unless AI_FEATURES=1 and ANTHROPIC_API_KEY are set)
@@ -460,7 +544,7 @@ admin.post('/import/confirm', async (c) => {
 admin.post('/translate', async (c) => {
   const v = V(c);
   const langs = L.venueLanguages(v).filter((l) => l !== 'en');
-  if (!aiEnabled(c.env) || !langs.length) {
+  if (!(aiEnabled(c.env) || workersAiOn(c.env)) || !langs.length) {
     await flash(c, 'error', langs.length ? 'Auto-translate is not switched on yet.' : 'Turn on another language in Venue settings first.');
     return c.redirect('/admin/menu');
   }
@@ -468,10 +552,10 @@ admin.post('/translate', async (c) => {
   const items = await q.all(c, 'SELECT * FROM items WHERE venue_id = ?', v.id);
   const entries = [...cats.map((x) => ({ key: `c${x.id}`, name: x.name, description: '' })), ...items.map((x) => ({ key: `i${x.id}`, name: x.name, description: x.description || '' }))];
   try {
-    const out = await translateEntries(c.env, entries, langs);
+    const out = aiEnabled(c.env) ? await translateEntries(c.env, entries, langs) : await translateEntriesFree(c.env, entries, langs);
     const merge = (row, key) => {
       const t = L.parseJSON(row.translations, {});
-      for (const l of langs) if (out[l] && out[l][key]) t[l] = out[l][key];
+      for (const l of langs) if (out[l] && out[l][key]) t[l] = { ...(t[l] || {}), ...out[l][key] };
       return JSON.stringify(t);
     };
     await c.env.DB.batch([

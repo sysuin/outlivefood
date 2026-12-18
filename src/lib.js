@@ -19,19 +19,21 @@ const TAGS = {
   seafood: { label: 'Seafood', icon: 'S' },
 };
 
-// Draft peso plans from the strategy doc. "pilot" is the free 30-day pilot with Menu-plan features.
+// Draft peso plans from the strategy doc. Every new venue starts on a free trial with Menu-plan features.
+const TRIAL_DAYS = 14;
 const PLANS = {
-  free: { name: 'Free', price: 0, maxTables: 10, languages: 1, branding: true },
-  pilot: { name: 'Pilot', price: 0, maxTables: 60, languages: 5, branding: true },
+  trial: { name: 'Free trial', price: 0, maxTables: 60, languages: 5, branding: true },
   menu: { name: 'Menu', price: 499, maxTables: 500, languages: 5, branding: false },
   orderpay: { name: 'Order and Pay', price: 1299, maxTables: 500, languages: 5, branding: false },
   multi: { name: 'Resort / Multi-outlet', price: 3499, maxTables: 2000, languages: 5, branding: false },
 };
 
+const ALLERGENS = ['gluten', 'dairy', 'egg', 'peanuts', 'tree-nuts', 'soy', 'fish', 'shellfish', 'sesame'];
+
 const VENUE_TYPES = ['restaurant', 'cafe', 'bar', 'hotel', 'resort', 'food park'];
 
 function planOf(venue) {
-  return PLANS[venue && venue.plan] || PLANS.free;
+  return PLANS[venue && venue.plan] || PLANS.trial;
 }
 
 function formatPeso(cents) {
@@ -128,7 +130,9 @@ export {
   LANGUAGES,
   TAGS,
   PLANS,
+  TRIAL_DAYS,
   VENUE_TYPES,
+  ALLERGENS,
   planOf,
   formatPeso,
   parsePeso,

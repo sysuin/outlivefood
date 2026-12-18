@@ -26,11 +26,21 @@ async function req(path, { method = 'GET', form, json, headers = {}, raw } = {})
 const email = `owner${Date.now()}@example.com`;
 
 test('marketing pages render', async () => {
-  for (const p of ['/', '/pricing', '/pilot', '/privacy', '/signup', '/login', '/robots.txt', '/sitemap.xml']) {
+  for (const p of ['/', '/pricing', '/demo', '/privacy', '/signup', '/login', '/robots.txt', '/sitemap.xml']) {
     const r = await req(p);
     assert.equal(r.status, 200, p);
   }
-  assert.match((await req('/')).text, /Menus that outlive the paper/);
+  const home = (await req('/')).text;
+  assert.match(home, /Menus that outlive the paper/);
+  assert.match(home, /free trial/i);
+  assert.doesNotMatch(home, /pilot|Coming next/i);
+  const pricing = (await req('/pricing')).text;
+  assert.match(pricing, /14-day free trial/);
+  assert.match(pricing, /Book a demo/);
+  assert.doesNotMatch(pricing, /Coming soon|>Free</);
+  const old = await req('/pilot');
+  assert.equal(old.status, 301);
+  assert.equal(old.location, '/demo');
   assert.equal((await req('/nope')).status, 404);
 });
 
@@ -47,12 +57,12 @@ test('demo menu renders in every language with translations', async () => {
 });
 
 test('cross-site posts are rejected', async () => {
-  const r = await req('/pilot', { method: 'POST', form: { name: 'x', email: 'x@y.z' }, headers: { origin: 'https://evil.example' } });
+  const r = await req('/demo', { method: 'POST', form: { name: 'x', email: 'x@y.z' }, headers: { origin: 'https://evil.example' } });
   assert.equal(r.status, 403);
 });
 
-test('pilot form saves a lead', async () => {
-  const r = await req('/pilot', { method: 'POST', form: { name: 'Ana', email: 'ana@example.com', venue_name: 'Cafe Ana', area: 'Salcedo' } });
+test('demo form saves a lead', async () => {
+  const r = await req('/demo', { method: 'POST', form: { name: 'Ana', email: 'ana@example.com', venue_name: 'Cafe Ana', area: 'Salcedo' } });
   assert.equal(r.status, 200);
   assert.match(r.text, /Thanks/);
 });
@@ -67,6 +77,7 @@ test('owner signs up, builds a menu, and a guest scans a table', async () => {
   assert.equal(r.status, 200);
   assert.match(r.text, /Café Ben/);
   assert.match(r.text, /Your menu is ready/);
+  assert.match(r.text, /14 days left in your free trial/);
 
   r = await req('/admin/categories', { method: 'POST', form: { name: 'Coffee' } });
   assert.equal(r.status, 302);
@@ -80,6 +91,9 @@ test('owner signs up, builds a menu, and a guest scans a table', async () => {
   fd.set('price', '165');
   fd.set('description', 'Espresso, milk, condensed milk');
   fd.append('tags', 'bestseller');
+  fd.set('taste', 'Creamy and gently sweet');
+  fd.set('spice', '0');
+  fd.append('allergens', 'dairy');
   fd.set('photo', new Blob([png], { type: 'image/png' }), 'latte.png');
   r = await req('/admin/items', { method: 'POST', form: fd });
   assert.equal(r.status, 302);
@@ -121,9 +135,11 @@ test('owner signs up, builds a menu, and a guest scans a table', async () => {
   assert.match(r.text, /Spanish Latte/);
   assert.match(r.text, /₱175.50/);
   assert.match(r.text, /class="it so"/, 'sold out shows');
+  assert.match(r.text, /Creamy and gently sweet/, 'guest details in the dish sheet');
+  assert.match(r.text, /"al":\["Dairy"\]/);
   r = await req('/api/view', { method: 'POST', json: { v: 0, i: itemId } });
   assert.equal(r.status, 204);
-  const venueId = Number(((await req(`/t/${codes[0]}?preview=1`)).text.match(/var V=(\d+)/) || [])[1]);
+  const venueId = Number(((await req(`/t/${codes[0]}?preview=1`)).text.match(/"v":(\d+),"t"/) || [])[1]);
   r = await req('/api/view', { method: 'POST', json: { v: venueId, i: itemId } });
   assert.equal(r.status, 204);
   r = await req('/admin');

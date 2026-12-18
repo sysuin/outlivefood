@@ -18,12 +18,17 @@ directory = "./public"
 BASE_URL = "https://outlivefood.com"
 # Set to "1" (and add the ANTHROPIC_API_KEY secret) to switch on photo import and auto-translate.
 AI_FEATURES = "0"
+AI_DAILY_NEURONS = "9000"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "outlivefood"
 database_id = "b75dcd06-3325-4045-ba84-67861f9a1a0c"
 migrations_dir = "migrations"
+
+# Free Workers AI (10,000 Neurons a day). The app stops itself at AI_DAILY_NEURONS.
+[ai]
+binding = "AI"
 
 [observability]
 enabled = true

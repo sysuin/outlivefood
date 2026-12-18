@@ -63,6 +63,62 @@
     })
   );
 
+  // Busy label on slow buttons (AI cover, translate).
+  document.querySelectorAll('[data-busy]').forEach((el) => {
+    const form = el.tagName === 'FORM' ? el : el.form;
+    if (!form) return;
+    form.addEventListener('submit', (e) => {
+      const btn = el.tagName === 'FORM' ? el.querySelector('button') : e.submitter === el ? el : null;
+      if (btn && !e.defaultPrevented) setTimeout(() => { btn.disabled = true; btn.textContent = el.dataset.busy; }, 0);
+    });
+  });
+
+  // AI enhance: one dish at a time, so each request stays short.
+  async function enhance(id) {
+    const res = await fetch(`/admin/items/${id}/enhance`, { method: 'POST', body: new URLSearchParams({ photo: '1' }) });
+    let data = {};
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok || !data.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { limit: data.limit });
+    const row = document.getElementById('item-' + id);
+    if (row && data.photo) {
+      const img = document.createElement('img');
+      img.className = 'thumb'; img.src = '/img/' + data.photo; img.alt = ''; img.title = 'AI photo';
+      row.querySelector('.thumb').replaceWith(img);
+    }
+    return data;
+  }
+  document.querySelectorAll('[data-enhance]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; btn.textContent = '…';
+      try { await enhance(btn.dataset.enhance); btn.textContent = '✓'; }
+      catch (e) { btn.textContent = '✨'; btn.disabled = false; alert(e.message); }
+    })
+  );
+  const allBtn = document.getElementById('ai-all');
+  if (allBtn) allBtn.addEventListener('click', async () => {
+    let ids = JSON.parse(allBtn.dataset.items || '[]');
+    if (!ids.length) {
+      if (!confirm('Every dish is already enhanced. Run it again on all of them? Edited descriptions will be rewritten.')) return;
+      ids = JSON.parse(allBtn.dataset.all || '[]');
+    }
+    allBtn.disabled = true;
+    const prog = document.getElementById('ai-prog'), bar = document.getElementById('ai-bar'), msg = document.getElementById('ai-msg');
+    prog.classList.remove('hidden');
+    let done = 0, failed = 0;
+    for (const id of ids) {
+      const name = (document.querySelector(`#item-${id} .name`) || {}).textContent || 'dish';
+      msg.textContent = `Working on ${name} (${done + failed + 1} of ${ids.length})…`;
+      try { await enhance(id); done++; }
+      catch (e) {
+        if (e.limit) { msg.textContent = `${done} dishes done. ${e.message}`; allBtn.disabled = false; return; }
+        failed++;
+      }
+      bar.style.width = Math.round(((done + failed) / ids.length) * 100) + '%';
+    }
+    msg.textContent = `Done: ${done} dishes enhanced${failed ? `, ${failed} skipped (try those again)` : ''}. Open your menu to see them.`;
+    allBtn.textContent = 'Enhance again'; allBtn.disabled = false;
+  });
+
   // Import preview: toggle all.
   const all = document.getElementById('keep-all');
   if (all) all.addEventListener('change', () => document.querySelectorAll('input[name=keep]').forEach((c) => (c.checked = all.checked)));

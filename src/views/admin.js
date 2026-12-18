@@ -1,5 +1,5 @@
 import { html, raw } from 'hono/html';
-import { LANGUAGES, TAGS, VENUE_TYPES, formatPeso, parseJSON, planOf, venueLanguages } from '../lib.js';
+import { LANGUAGES, TAGS, VENUE_TYPES, ALLERGENS, formatPeso, parseJSON, planOf, venueLanguages } from '../lib.js';
 import { LOGO } from './layout.js';
 
 const menuLink = (base, v) => `${base}/m/${v.slug}`;
@@ -9,7 +9,7 @@ export function dashboard({ v, base, scans7, items, tables, steps }) {
   const daysLeft = v.plan_until ? Math.max(0, Math.ceil((v.plan_until - Date.now()) / 86400000)) : null;
   return html`
 <div class="row"><h1 style="font-size:2rem;margin:0">${v.name}</h1><span class="spacer"></span><a class="btn ghost small" href="/m/${v.slug}?preview=1" target="_blank">View menu ↗</a></div>
-<p class="muted">Plan: <b>${plan.name}</b>${v.plan === 'pilot' && daysLeft !== null ? html` · ${daysLeft} days left in your free pilot` : ''}. Menu link: <a href="/m/${v.slug}" target="_blank">${menuLink(base, v)}</a></p>
+<p class="muted">Plan: <b>${plan.name}</b>${v.plan === 'trial' && daysLeft !== null ? html` · ${daysLeft ? `${daysLeft} day${daysLeft > 1 ? 's' : ''} left in your free trial` : 'your free trial has ended. Your menu stays live while we set up billing.'}` : ''}. Menu link: <a href="/m/${v.slug}" target="_blank">${menuLink(base, v)}</a></p>
 <div class="kpis">
   <div class="card kpi"><div class="muted small">Menu opens, last 7 days</div><div class="n">${scans7}</div></div>
   <div class="card kpi"><div class="muted small">Dishes and drinks</div><div class="n">${items}</div></div>
@@ -21,7 +21,7 @@ export function dashboard({ v, base, scans7, items, tables, steps }) {
 </div>`;
 }
 
-export function venueForm({ v, logoUrl }) {
+export function venueForm({ v, logoUrl, aiOn }) {
   const langs = venueLanguages(v);
   const plan = planOf(v);
   return html`
@@ -41,6 +41,11 @@ export function venueForm({ v, logoUrl }) {
     <img id="logo-prev" src="${logoUrl || ''}" class="${logoUrl ? '' : 'hidden'}" style="width:64px;height:64px;border-radius:14px;object-fit:cover" alt="">
     <input type="file" name="logo" accept="image/*" data-resize="400" data-preview="#logo-prev">
   </div>
+  <label id="cover">Cover photo <span class="hint">the wide photo at the top of your menu: your best dish, your dining room or your storefront</span></label>
+  ${v.cover_image_id ? html`<img id="cover-prev" src="/img/${v.cover_image_id}" style="width:100%;max-width:420px;aspect-ratio:16/9;border-radius:14px;object-fit:cover;display:block" alt="">${v.cover_ai ? html`<p class="hint">Made with AI. Your own photo will always look more like the real thing.</p>` : ''}` : html`<img id="cover-prev" class="hidden" style="width:100%;max-width:420px;aspect-ratio:16/9;border-radius:14px;object-fit:cover" alt="">`}
+  <div class="row" style="margin-top:8px"><input type="file" name="cover" accept="image/*" data-resize="1600" data-preview="#cover-prev">
+    ${v.cover_image_id ? html`<label class="check"><input type="checkbox" name="remove_cover" value="1"> Remove cover</label>` : ''}
+    ${aiOn ? html`<button class="btn ghost small" formaction="/admin/venue/cover-ai" formnovalidate data-busy="Making your cover photo...">✨ Make one with AI</button>` : ''}</div>
   <label>Brand colour</label><input type="color" name="theme_color" value="${v.theme_color}" style="width:70px;height:42px;border:0;background:none">
 
   <h2 style="font-size:1.3rem;margin-top:28px" id="languages">Languages</h2>
@@ -69,7 +74,7 @@ export function venueForm({ v, logoUrl }) {
 </form>`;
 }
 
-export function menuPage({ v, categories, aiOn }) {
+export function menuPage({ v, categories, aiOn, freeAi }) {
   const extra = venueLanguages(v).filter((l) => l !== 'en');
   return html`
 <div class="row"><h1 style="font-size:2rem;margin:0">Menu</h1><span class="spacer"></span>
@@ -77,11 +82,19 @@ export function menuPage({ v, categories, aiOn }) {
   <a class="btn ghost small" href="/m/${v.slug}?preview=1" target="_blank">Preview ↗</a>
 </div>
 <p class="muted small">Tap the switch to mark a dish sold out. Change a price and it saves on its own.</p>
+${freeAi && categories.some((c) => c.items.length)
+  ? html`<div class="card ai-card" id="ai-card">
+      <div class="row"><div style="flex:1;min-width:220px"><b>✨ Make every dish irresistible</b>
+        <p class="muted small" style="margin:4px 0 0">AI writes mouth-watering descriptions, "tastes like" notes, spice levels, allergens, pairings and translations, and creates a photo for dishes that don't have one yet. Your own photos are never replaced. You can edit everything afterwards.</p></div>
+        <button class="btn" id="ai-all" data-items="${JSON.stringify(categories.flatMap((c) => c.items.filter((i) => !parseJSON(i.details, {}).ai).map((i) => i.id)))}" data-all="${JSON.stringify(categories.flatMap((c) => c.items.map((i) => i.id)))}">Enhance menu with AI</button></div>
+      <div class="ai-prog hidden" id="ai-prog"><div class="bar"><span id="ai-bar"></span></div><p class="small muted" id="ai-msg"></p></div>
+    </div>`
+  : ''}
 ${extra.length
   ? html`<div class="card row" style="padding:14px 18px;margin:14px 0">
       <span>Languages on: ${extra.map((l) => LANGUAGES[l].label).join(', ')}.</span><span class="spacer"></span>
       ${aiOn
-        ? html`<form method="post" action="/admin/translate" style="margin:0" data-confirm="Translate every category and item now? Existing translations will be replaced."><button class="btn small dark">Auto-translate menu</button></form>`
+        ? html`<form method="post" action="/admin/translate" style="margin:0" data-confirm="Translate every category and item now? Existing translations will be replaced." data-busy="Translating..."><button class="btn small dark">Auto-translate menu</button></form>`
         : html`<span class="muted small">Add translations on each item.</span>`}
     </div>`
   : ''}
@@ -107,10 +120,11 @@ ${categories.map(
   ${c.items.length ? '' : html`<p class="muted small">No items yet.</p>`}
   ${c.items.map(
     (i) => html`<div class="item-row ${i.sold_out ? 'out' : ''}" id="item-${i.id}">
-      ${i.image_id ? html`<img class="thumb" src="/img/${i.image_id}" alt="" loading="lazy">` : html`<div class="thumb"></div>`}
+      ${i.image_id ? html`<img class="thumb" src="/img/${i.image_id}" alt="" loading="lazy" title="${i.image_ai ? 'AI photo' : ''}">` : html`<div class="thumb"></div>`}
       <div class="info"><a class="name" href="/admin/items/${i.id}" style="color:inherit;text-decoration:none">${i.name}</a>
         <div class="muted small">${String(i.tags || '').split(',').filter((t) => TAGS[t]).map((t) => TAGS[t].label).join(' · ')}</div></div>
       <input class="price-input" type="text" inputmode="decimal" value="${(i.price_cents / 100).toFixed(2).replace(/\.00$/, '')}" data-price="${i.id}" aria-label="Price of ${i.name}">
+      ${freeAi ? html`<button class="btn ghost small ai-one" data-enhance="${i.id}" title="Enhance with AI">✨</button>` : ''}
       <button class="switch ${i.sold_out ? 'off' : ''}" data-soldout="${i.id}" title="${i.sold_out ? 'Sold out (tap to make available)' : 'Available (tap to mark sold out)'}" aria-label="Available"></button>
     </div>`
   )}
@@ -125,6 +139,7 @@ ${categories.map(
 export function itemForm({ item, categories, langs }) {
   const tags = String(item.tags || '').split(',');
   const tr = parseJSON(item.translations, {});
+  const d = parseJSON(item.details, {});
   const isNew = !item.id;
   return html`
 <p><a href="/admin/menu">← Back to menu</a></p>
@@ -146,6 +161,17 @@ export function itemForm({ item, categories, langs }) {
     <div><input type="file" name="photo" accept="image/*" data-resize="1200" data-preview="#photo-prev">
     ${item.image_id ? html`<label class="check"><input type="checkbox" name="remove_photo" value="1"> Remove photo</label>` : ''}</div>
   </div>
+  ${item.image_ai ? html`<p class="hint">This photo was made with AI and guests see a small "illustrative image" note. Upload your own photo to replace it.</p>` : ''}
+  <h2 style="font-size:1.2rem;margin-top:26px">Guest details <span class="hint">shown when a guest taps the dish</span></h2>
+  <div class="grid2">
+    <div><label>Tastes like</label><input type="text" name="taste" value="${d.taste || ''}" placeholder="Savory, garlicky, a little sweet"></div>
+    <div><label>Portion</label><input type="text" name="portion" value="${d.portion || ''}" placeholder="Good for sharing (2-3)"></div>
+    <div><label>Pairs well with</label><input type="text" name="pairs_with" value="${d.pairs_with || ''}" placeholder="Another dish or drink on your menu"></div>
+    <div><label>Spice level</label><select name="spice">${['None', 'Mild', 'Medium', 'Hot'].map((s, n) => html`<option value="${n}" ${Number(d.spice || 0) === n ? 'selected' : ''}>${s}</option>`)}</select></div>
+  </div>
+  <label>About this dish <span class="hint">a line for first-timers, e.g. where it comes from</span></label><textarea name="story" style="min-height:60px">${d.story || ''}</textarea>
+  <label>Allergens</label>
+  <div>${ALLERGENS.map((a) => html`<label class="check"><input type="checkbox" name="allergens" value="${a}" ${(d.allergens || []).includes(a) ? 'checked' : ''}> ${a[0].toUpperCase() + a.slice(1).replace('-', ' ')}</label>`)}</div>
   <label class="check" style="margin-top:16px"><input type="checkbox" name="sold_out" value="1" ${item.sold_out ? 'checked' : ''}> Sold out today</label>
   ${langs.filter((l) => l !== 'en').length
     ? html`<h2 style="font-size:1.2rem;margin-top:26px">Translations</h2><p class="muted small">Leave blank to show the English text.</p>
@@ -193,7 +219,7 @@ ${aiOn
       <p style="margin-top:18px"><button class="btn lg">Read my menu</button></p>
       <p class="muted small">Takes about 30 seconds. You'll check everything before it's added.</p>
     </form>`
-  : html`<div class="card"><p><b>Photo import isn't switched on yet.</b></p><p class="muted">It uses an AI service that costs a few pesos per menu, so it's off during the free start. Add your dishes by hand on the <a href="/admin/menu">Menu</a> page for now, or ask us to switch it on.</p></div>`}`;
+  : html`<div class="card"><p><b>Photo import isn't switched on yet.</b></p><p class="muted">It uses a paid AI service, so it's switched on per venue. Add your dishes by hand on the <a href="/admin/menu">Menu</a> page for now, or ask us to switch it on.</p></div>`}`;
 }
 
 export function tablesPage({ v, tables, base, plan }) {
