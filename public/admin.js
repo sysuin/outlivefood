@@ -97,9 +97,13 @@
   const allBtn = document.getElementById('ai-all');
   if (allBtn) allBtn.addEventListener('click', async () => {
     let ids = JSON.parse(allBtn.dataset.items || '[]');
-    if (!ids.length) {
-      if (!confirm('Every dish is already enhanced. Run it again on all of them? Edited descriptions will be rewritten.')) return;
-      ids = JSON.parse(allBtn.dataset.all || '[]');
+    const all = JSON.parse(allBtn.dataset.all || '[]');
+    if (ids.length < all.length) {
+      const redo = confirm(ids.length
+        ? `${all.length - ids.length} dishes were enhanced before. OK = redo all ${all.length} dishes (edited descriptions are rewritten). Cancel = only the ${ids.length} new ones.`
+        : 'Every dish is already enhanced. Run it again on all of them? Edited descriptions will be rewritten.');
+      if (redo) ids = all;
+      else if (!ids.length) return;
     }
     allBtn.disabled = true;
     const prog = document.getElementById('ai-prog'), bar = document.getElementById('ai-bar'), msg = document.getElementById('ai-msg');
