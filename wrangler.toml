@@ -17,7 +17,8 @@ directory = "./public"
 # QR codes and links always use this address.
 BASE_URL = "https://outlivefood.com"
 # Set to "1" (and add the ANTHROPIC_API_KEY secret) to switch on photo import and auto-translate.
-AI_FEATURES = "0"
+# Claude API (paid): writes dish text, photo import, translation. Needs the ANTHROPIC_API_KEY secret; stays off without it.
+AI_FEATURES = "1"
 AI_DAILY_NEURONS = "9000"
 
 [[d1_databases]]
