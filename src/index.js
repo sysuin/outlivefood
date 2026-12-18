@@ -280,6 +280,25 @@ async function storeAiImage(c, venueId, bytes) {
   return q.run(c, 'INSERT INTO images (venue_id, mime, data, created_at) VALUES (?, ?, ?, ?)', venueId, mime, data, now());
 }
 
+// ---------- Operator tools ----------
+// Lets the team run AI enhancement for a venue (e.g. the demo menu) without anyone's password.
+// Off unless a token is stored in the settings table under 'ops_token'; send it as the X-Ops-Token header.
+async function opsAllowed(c) {
+  const row = await q.get(c, "SELECT value FROM settings WHERE key = 'ops_token'");
+  const given = c.req.header('x-ops-token') || '';
+  if (!row || !row.value || row.value.length < 24 || given.length !== row.value.length) return false;
+  let diff = 0;
+  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ row.value.charCodeAt(i);
+  return diff === 0;
+}
+app.post('/ops/items/:id/enhance', async (c) => {
+  if (!(await opsAllowed(c))) return c.json({ ok: false }, 403);
+  const item = await q.get(c, 'SELECT * FROM items WHERE id = ?', Number(c.req.param('id')));
+  if (!item) return c.json({ ok: false }, 404);
+  const v = await q.get(c, 'SELECT * FROM venues WHERE id = ?', item.venue_id);
+  return runEnhance(c, v, item, await c.req.parseBody());
+});
+
 // ---------- Owner dashboard ----------
 const admin = new Hono();
 admin.use('*', async (c, next) => {
@@ -494,39 +513,45 @@ const aiFail = (c, e) => {
   if (!(e instanceof AiLimitError)) console.error('ai failed', e);
   return c.json({ ok: false, limit: e instanceof AiLimitError, error: e instanceof AiLimitError ? e.message : 'The AI could not finish this one. Please try again.' }, e instanceof AiLimitError ? 429 : 502);
 };
-admin.post('/items/:id/enhance', async (c) => {
-  if (!workersAiOn(c.env)) return c.json({ ok: false, error: 'AI is not available.' }, 400);
-  const v = V(c);
-  const item = await q.get(c, 'SELECT * FROM items WHERE id = ? AND venue_id = ?', Number(c.req.param('id')), v.id);
-  if (!item) return c.json({ ok: false }, 404);
-  const b = await c.req.parseBody();
+async function runEnhance(c, v, item, b) {
   const [category, others] = await Promise.all([
     q.get(c, 'SELECT name FROM categories WHERE id = ?', item.category_id),
     q.all(c, 'SELECT name FROM items WHERE venue_id = ? AND id != ? ORDER BY sort, id LIMIT 80', v.id, item.id),
   ]);
+  const oldDetails = L.parseJSON(item.details, {});
   try {
     let out = null;
     if (b.text !== '0') {
-      out = await enrichItem(c.env, { venue: v, item, category, others: others.map((o) => o.name), langs: L.venueLanguages(v) });
+      // Always write from the owner's own words, not from an earlier AI version.
+      const source = { ...item, description: oldDetails.source_description || item.description };
+      out = await enrichItem(c.env, { venue: v, item: source, category, others: others.map((o) => o.name), langs: L.venueLanguages(v) });
       const tr = L.parseJSON(item.translations, {});
       for (const [l, t] of Object.entries(out.translations)) tr[l] = { ...(tr[l] || {}), ...t };
       let tags = String(item.tags || '').split(',').filter(Boolean);
       if (out.details.spice >= 2 && !tags.includes('spicy')) tags.push('spicy');
+      const details = { ...oldDetails, ...out.details, source_description: oldDetails.source_description || item.description || '' };
       await q.run(c, 'UPDATE items SET description = ?, details = ?, translations = ?, tags = ? WHERE id = ?',
-        out.description, JSON.stringify(((old) => ({ ...old, ...out.details, source_description: old.source_description || out.details.source_description }))(L.parseJSON(item.details, {}))), JSON.stringify(tr), tags.join(','), item.id);
+        out.description, JSON.stringify(details), JSON.stringify(tr), tags.join(','), item.id);
     }
     let photo = false;
-    if (b.photo !== '0' && (!item.image_id || item.image_ai)) {
+    if (b.photo !== '0' && (!item.image_id || item.image_ai) && workersAiOn(c.env)) {
       const bytes = await dishImage(c.env, { item: { ...item, description: out ? out.description : item.description }, prompt: out && out.imagePrompt });
       const img = await storeAiImage(c, v.id, bytes);
       await q.run(c, 'UPDATE items SET image_id = ?, image_ai = 1 WHERE id = ?', img.id, item.id);
       if (item.image_id && item.image_ai) await q.run(c, 'DELETE FROM images WHERE id = ? AND venue_id = ?', item.image_id, v.id);
       photo = img.id;
     }
-    return c.json({ ok: true, id: item.id, description: out ? out.description : item.description, photo, usage: await usageToday(c.env) });
+    return c.json({ ok: true, id: item.id, writer: aiEnabled(c.env) ? 'claude' : 'workers-ai', description: out ? out.description : item.description, photo, usage: await usageToday(c.env) });
   } catch (e) {
     return aiFail(c, e);
   }
+}
+admin.post('/items/:id/enhance', async (c) => {
+  if (!workersAiOn(c.env) && !aiEnabled(c.env)) return c.json({ ok: false, error: 'AI is not available.' }, 400);
+  const v = V(c);
+  const item = await q.get(c, 'SELECT * FROM items WHERE id = ? AND venue_id = ?', Number(c.req.param('id')), v.id);
+  if (!item) return c.json({ ok: false }, 404);
+  return runEnhance(c, v, item, await c.req.parseBody());
 });
 admin.post('/venue/cover-ai', async (c) => {
   if (!workersAiOn(c.env)) return c.redirect('/admin/venue');

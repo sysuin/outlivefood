@@ -64,6 +64,13 @@ test('cross-site posts are rejected', async () => {
   assert.equal(r.status, 403);
 });
 
+test('operator route is locked without a token', async () => {
+  const r = await req('/ops/items/1/enhance', { method: 'POST', form: { photo: '0' } });
+  assert.equal(r.status, 403);
+  const r2 = await req('/ops/items/1/enhance', { method: 'POST', form: { photo: '0' }, headers: { 'x-ops-token': 'x'.repeat(32) } });
+  assert.equal(r2.status, 403);
+});
+
 test('demo form saves a lead', async () => {
   const r = await req('/demo', { method: 'POST', form: { name: 'Ana', email: 'ana@example.com', venue_name: 'Cafe Ana', area: 'Salcedo' } });
   assert.equal(r.status, 200);
