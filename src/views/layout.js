@@ -33,7 +33,7 @@ ${baseUrl && path ? html`<link rel="canonical" href="${baseUrl}${path}">` : ''}
     <nav class="nav">
       ${user
         ? html`<a href="/admin">Dashboard</a><form method="post" action="/logout" style="margin:0"><button class="btn ghost small">Log out</button></form>`
-        : html`<a class="hide-sm" href="/#how">How it works</a><a class="hide-sm" href="/pricing">Pricing</a><a class="hide-sm" href="/m/demo">Live demo</a><a href="/login">Log in</a><a class="btn small" href="/signup">Start free trial</a>`}
+        : html`<a class="hide-sm" href="/features">Features</a><a class="hide-sm" href="/pricing">Pricing</a><a class="hide-sm" href="/m/demo">Live demo</a><a href="/login">Log in</a><a class="btn small" href="/signup">Start free trial</a>`}
     </nav>
   </div>
 </header>
@@ -64,7 +64,7 @@ function footer() {
     <span>${LOGO} </span>
     <span>© ${new Date().getFullYear()} Outlive Food · Menus that outlive the paper · Made for the Philippines</span>
     <span class="spacer"></span>
-    <a href="/pricing">Pricing</a> <a href="/demo">Book a demo</a> <a href="/privacy">Privacy</a>
+    <a href="/features">Features</a> <a href="/pricing">Pricing</a> <a href="/demo">Book a demo</a> <a href="/privacy">Privacy</a>
   </div>
 </footer>`;
 }

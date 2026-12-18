@@ -154,3 +154,18 @@ table.list th { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0
 .ai-prog .bar{height:8px;background:#f1e6dc;border-radius:99px;overflow:hidden;margin-top:14px}
 .ai-prog .bar span{display:block;height:100%;width:0;background:var(--brand,#e4572e);transition:width .4s}
 .ai-one{padding:4px 9px}
+.fnav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+.fnav a { text-decoration: none; color: var(--ink, #1b1b1f); background: #fff; border: 1px solid var(--line, #ece6de); border-radius: 999px; padding: 7px 14px; font-weight: 600; font-size: 0.9rem; }
+.flist { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 20px; }
+.flist.one { grid-template-columns: 1fr; }
+@media (max-width: 900px) { .flist { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 560px) { .flist { grid-template-columns: 1fr; } }
+.fitem { background: #fff; border: 1px solid var(--line, #ece6de); border-radius: 16px; padding: 16px 18px; }
+.fitem h3 { font-family: var(--font); font-size: 1rem; margin: 0 0 4px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fitem p { margin: 0; font-size: 0.92rem; }
+.fitem.is-soon { background: transparent; border-style: dashed; }
+.fitem .ok { color: #1f7a4d; font-weight: 800; }
+.soon { display: inline-block; font-family: var(--font); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; background: #eef0f4; color: #4a5568; border-radius: 999px; padding: 2px 8px; vertical-align: middle; }
+.dash { background: var(--cream, #fff8f0); border: 1px solid var(--line, #ece6de); border-radius: 22px; padding: 6px 22px 22px; margin-top: 22px; }
+.dash .card h3 { font-size: 1rem; margin-top: 0; }
+ul.tight { padding-left: 18px; margin: 0; } ul.tight li { margin: 6px 0; }

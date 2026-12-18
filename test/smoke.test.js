@@ -26,7 +26,7 @@ async function req(path, { method = 'GET', form, json, headers = {}, raw } = {})
 const email = `owner${Date.now()}@example.com`;
 
 test('marketing pages render', async () => {
-  for (const p of ['/', '/pricing', '/demo', '/privacy', '/signup', '/login', '/robots.txt', '/sitemap.xml']) {
+  for (const p of ['/', '/features', '/pricing', '/demo', '/privacy', '/signup', '/login', '/robots.txt', '/sitemap.xml']) {
     const r = await req(p);
     assert.equal(r.status, 200, p);
   }
@@ -38,6 +38,9 @@ test('marketing pages render', async () => {
   assert.match(pricing, /14-day free trial/);
   assert.match(pricing, /Book a demo/);
   assert.doesNotMatch(pricing, /Coming soon|>Free</);
+  const feats = (await req('/features')).text;
+  assert.match(feats, /Most-viewed dishes/);
+  assert.match(feats, /In development/);
   const old = await req('/pilot');
   assert.equal(old.status, 301);
   assert.equal(old.location, '/demo');

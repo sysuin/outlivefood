@@ -87,6 +87,7 @@ function render(c, title, body, opts = {}, status = 200) {
 // ---------- Marketing site ----------
 app.get('/', (c) => render(c, 'Outlive Food: QR menus for restaurants in the Philippines', site.home()));
 app.get('/pricing', (c) => render(c, 'Pricing · Outlive Food', site.pricing()));
+app.get('/features', (c) => render(c, 'Features and analytics · Outlive Food', site.features()));
 // Book a demo. /pilot stays as an alias because printed flyers point there.
 app.get('/pilot', (c) => c.redirect('/demo', 301));
 app.get('/demo', (c) => render(c, 'Book a demo · Outlive Food', site.demo({ sent: false })));
@@ -108,7 +109,7 @@ app.post('/pilot', saveLead);
 app.get('/privacy', (c) => render(c, 'Privacy · Outlive Food', site.privacy()));
 app.get('/robots.txt', (c) => c.text(`User-agent: *\nDisallow: /admin\nDisallow: /t/\nSitemap: ${baseUrl(c)}/sitemap.xml\n`));
 app.get('/sitemap.xml', (c) => {
-  const urls = ['/', '/pricing', '/demo', '/m/demo'].map((u) => `<url><loc>${baseUrl(c)}${u}</loc></url>`).join('');
+  const urls = ['/', '/features', '/pricing', '/demo', '/m/demo'].map((u) => `<url><loc>${baseUrl(c)}${u}</loc></url>`).join('');
   return c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, 200, { 'content-type': 'application/xml' });
 });
 app.get('/healthz', async (c) => c.json({ ok: Boolean(await q.get(c, 'SELECT 1 AS ok')) }));
