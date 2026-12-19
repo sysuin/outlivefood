@@ -1,6 +1,34 @@
 import { html } from 'hono/html';
 import { PLANS, VENUE_TYPES, TRIAL_DAYS } from '../lib.js';
 
+const USE_CASES = [
+  ['🍽', 'Restaurants', 'Turn tables faster and sell more of your best dishes', ['Photo menu with a dish sheet for every plate', 'Must-try carousel for your bestsellers', 'Timed breakfast, lunch and dinner menus', 'One-tap sold out during the rush'], 'Guests decide faster when they can see the dish, read what it tastes like and spot the spice level before they order.'],
+  ['☕', 'Cafés', 'A menu as good-looking as your latte art', ['Pastry and drink photos made by AI when you have none', 'Specials banner for today\'s bake', 'Wi-Fi password with a copy button', 'Google review prompt for regulars'], 'Put your Wi-Fi, today\'s pastry and your Instagram in the same scan.'],
+  ['🍸', 'Bars', 'Happy hour that updates itself', ['Happy-hour menus that show at the right time', 'Pairings that suggest a drink with every bar chow', 'Dark mode for low light', 'Big text for night-time reading'], 'Your happy-hour menu switches on at 4 PM and off at 7 PM without anyone touching it.'],
+  ['🏨', 'Hotels and resorts', 'Every outlet, room and poolside spot', ['A permanent QR for every room, cabana and table', 'Korean, Chinese and Japanese for international guests', 'In-room dining, pool bar and restaurant menus', 'Scans by location in Analytics'], 'Guests from Seoul, Shanghai and Tokyo read your menu in their own language.'],
+  ['🛍', 'Food parks and food halls', 'Every stall, one QR at every table', ['A menu page per stall', '₱399 per stall pricing', 'Shared tables with one code', 'One cart across stalls (in development)'], 'Guests browse every stall from their seat instead of walking the whole hall.'],
+];
+const ALL_FEATURES = [
+  ['🪧', 'Permanent table QR codes'], ['🖨', 'Print-ready table cards and stickers'], ['📄', 'Printable A4 paper menu'], ['📸', 'Photo-first menu design'],
+  ['🍲', 'Dish detail sheet'], ['✨', 'AI dish descriptions'], ['🖼', 'AI dish and cover photos'], ['🌏', '5 languages, auto-translated'],
+  ['🌶', 'Spice levels and taste notes'], ['⚠️', 'Allergen information'], ['🥢', 'Pairing suggestions'], ['📷', 'Import menu from a photo'],
+  ['🔎', 'Search and dietary filters'], ['⏱', 'Timed menus (breakfast, happy hour)'], ['✅', 'One-tap sold out'], ['📣', 'Specials banner'],
+  ['⭐', 'Guest ratings and feedback'], ['📍', 'Map, hours and Wi-Fi on the menu'], ['💬', 'Messenger, Viber and Instagram links'], ['🌗', 'Dark mode and large text'],
+  ['📊', 'Scans by day, hour and table'], ['🔥', 'Most-viewed dishes'], ['🎨', 'Your logo, colours and link'], ['🔒', 'Data Privacy Act compliant'],
+  ['🛎', 'Call a server', true], ['🧾', 'Table ordering', true], ['💳', 'QR Ph, GCash and Maya', true], ['👵', 'Senior and PWD discounts', true],
+  ['🏢', 'Multi-outlet control', true], ['🔌', 'POS integrations', true],
+];
+const COMPARE = [
+  ['Update prices and dishes', 'Reprint every time', 'Through the app', 'Instantly, from your phone'],
+  ['Photos of every dish', 'Rarely', 'Yes', 'Yes, AI-made if you have none'],
+  ['Korean, Chinese and Japanese', 'No', 'Sometimes', 'Yes, one tap'],
+  ['Allergens, spice and taste notes', 'No', 'Sometimes', 'Yes, for every dish'],
+  ['Commission on sales', 'None', 'Often 20–30%', 'None, ever'],
+  ['Guests need an app or account', 'No', 'Often', 'No'],
+  ['Know what guests look at', 'No', 'Partly', 'Yes, by dish, hour and table'],
+  ['Monthly cost', 'Printing, every reprint', 'Commission per order', 'From ₱499, flat'],
+];
+
 export function home({ dishes = [] } = {}) {
   const hero = dishes.find((d) => d.details && d.details.taste) || dishes[0];
   const hd = (hero && hero.details) || {};
@@ -33,6 +61,16 @@ ${dishes.length >= 4
     )}</div></section>`
   : ''}
 
+<section class="proof">
+  <div class="wrap">
+    <div><b>5</b><span>languages, one tap</span></div>
+    <div><b>~2s</b><span>to open on mobile data</span></div>
+    <div><b>0</b><span>apps for guests to download</span></div>
+    <div><b>0%</b><span>commission, ever</span></div>
+    <div><b>300+</b><span>cities on Cloudflare's network serve your menu</span></div>
+  </div>
+</section>
+
 <section class="section">
   <div class="wrap">
     <div class="center narrow" style="margin:0 auto">
@@ -48,7 +86,18 @@ ${dishes.length >= 4
   </div>
 </section>
 
-<section class="section alt" id="ai">
+<section class="section alt" id="use-cases">
+  <div class="wrap">
+    <span class="eyebrow">Made for every kind of venue</span>
+    <h2>One product, set up the way you serve</h2>
+    <div class="tabs">
+      ${USE_CASES.map((u, i) => html`<input type="radio" name="uc" id="uc${i}" ${i === 0 ? 'checked' : ''}><label for="uc${i}">${u[0]} ${u[1]}</label>`)}
+      ${USE_CASES.map((u, i) => html`<div class="tab-panel p${i}"><div><h3>${u[2]}</h3><ul class="ticks dark col">${u[3].map((x) => html`<li>${x}</li>`)}</ul></div><div class="uc-quote">${u[4]}</div></div>`)}
+    </div>
+  </div>
+</section>
+
+<section class="section" id="ai">
   <div class="wrap ai-grid">
     <div>
       <span class="eyebrow">AI menu writer</span>
@@ -90,6 +139,45 @@ ${dishes.length >= 4
     <p style="margin-top:22px"><a href="/features">See the full feature list →</a></p>
   </div>
 </section>
+
+<section class="section alt" id="everything">
+  <div class="wrap">
+    <span class="eyebrow">Everything included</span>
+    <h2>${ALL_FEATURES.filter((f) => !f[2]).length} features in every plan, and more on the way</h2>
+    <div class="mini-grid">${ALL_FEATURES.map(([icon, name, soon]) => html`<div class="${soon ? 'soon-f' : ''}"><span class="mi">${icon}</span><span class="mt">${name}${soon ? html`<em>In development</em>` : ''}</span></div>`)}</div>
+  </div>
+</section>
+
+<section class="section" id="compare">
+  <div class="wrap">
+    <span class="eyebrow">Compare</span>
+    <h2>Why owners switch to Outlive Food</h2>
+    <div class="cmp-wrap"><table class="cmp">
+      <thead><tr><th></th><th>Paper or PDF menu</th><th>Delivery-app style ordering</th><th class="us">Outlive Food</th></tr></thead>
+      <tbody>${COMPARE.map(([row, a, b, us]) => html`<tr><td>${row}</td><td>${a}</td><td>${b}</td><td class="us">${us}</td></tr>`)}</tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="section alt" id="savings">
+  <div class="wrap ai-grid">
+    <div>
+      <span class="eyebrow">Savings calculator</span>
+      <h2>What do paper menus really cost you?</h2>
+      <p class="lede">Every price change, sold-out dish or new item means reprinting. Move the sliders to your venue.</p>
+    </div>
+    <div class="calc card">
+      <label>Menus in use <output id="o1">30</output></label><input type="range" id="c1" min="5" max="150" value="30">
+      <label>Reprints per year <output id="o2">4</output></label><input type="range" id="c2" min="1" max="12" value="4">
+      <label>Cost per printed menu (₱) <output id="o3">120</output></label><input type="range" id="c3" min="20" max="600" step="10" value="120">
+      <div class="calc-out"><div><span>Paper menus per year</span><b id="r1">₱14,400</b></div><div><span>Outlive Food Menu plan</span><b>₱5,988</b></div></div>
+      <p class="muted small" id="r2">You'd save about ₱8,412 a year, before counting the dishes guests can now see in photos and in their own language.</p>
+    </div>
+  </div>
+</section>
+<script>
+(function(){var f=function(n){return'₱'+Math.round(n).toLocaleString('en-PH')};function u(){var a=+c1.value,b=+c2.value,c=+c3.value;o1.value=a;o2.value=b;o3.value=c;var paper=a*b*c,plan=5988;r1.textContent=f(paper);r2.textContent=paper>plan?"You'd save about "+f(paper-plan)+" a year, before counting the dishes guests can now see in photos and in their own language.":"Even when printing is cheap, guests get photos, five languages and live sold-out labels that paper can't give them."}['c1','c2','c3'].forEach(function(id){document.getElementById(id).addEventListener('input',u)});u()})();
+</script>
 
 <section class="section dark-band">
   <div class="wrap ai-grid">
@@ -139,6 +227,9 @@ ${dishes.length >= 4
       <details><summary>Is the AI accurate?</summary><p>It keeps every fact you write and never invents prices. You review and can edit every word. AI photos are marked "illustrative" so guests aren't misled, and you can upload your own at any time.</p></details>
       <details><summary>Which languages are included?</summary><p>English, Filipino, Korean, Chinese and Japanese, on every paid plan.</p></details>
       <details><summary>Can guests order and pay from the table?</summary><p>That's our Order and Pay plan, which is in development. <a href="/demo">Book a demo</a> to hear when it's ready for your venue.</p></details>
+      <details><summary>Can guests leave feedback?</summary><p>Yes. Guests can rate their visit and leave a comment at the bottom of the menu. Only you see it, in Analytics, and guests are also invited to post on Google.</p></details>
+      <details><summary>Do you still give me a paper menu?</summary><p>Yes. Print a clean A4 menu with your QR code on it in one click, for walk-ins, your window or guests who prefer paper.</p></details>
+      <details><summary>Is my data safe?</summary><p>We follow the Philippine Data Privacy Act. Guests never sign in or give their name or number to read your menu, and your menu runs on Cloudflare's global network.</p></details>
       <details><summary>What happens after the free trial?</summary><p>You pick a plan, from ₱499 a month. No card is needed to start, and there's no contract.</p></details>
     </div>
   </div>
@@ -289,7 +380,9 @@ const FEATURE_GROUPS = [
       ['Timed menus', 'Breakfast, lunch or happy-hour sections show their serving hours and dim outside them.'],
       ['Live sold-out labels', 'Guests see what is sold out the moment you switch it off.'],
       ['Everything in one scan', 'Wi-Fi password with a copy button, opening hours, map and directions, call, Messenger, Viber, Instagram and Facebook.'],
-      ['Google review prompt', 'A one-tap button that sends happy guests to your Google review page.'],
+      ['Specials banner', 'A line at the top of the menu for today\'s special, happy hour or a new dish. Change it any time.'],
+      ['Guest ratings and feedback', 'Guests rate their visit with stars and leave a comment. Only you see it, in Analytics.'],
+      ['Google review prompt', 'After rating, guests get a one-tap button to your Google review page.'],
       ['Table label', 'Each QR knows its table, so guests and staff see "Table 5" right on the menu.'],
     ],
   },
@@ -321,6 +414,7 @@ const FEATURE_GROUPS = [
     items: [
       ['One permanent QR per table', 'Each table, room or poolside spot gets its own code that keeps working forever.'],
       ['Print-ready table cards', 'Download table tents or stickers with your name and logo, one per table.'],
+      ['Printable A4 paper menu', 'One click prints a clean two-column menu with your QR code, for walk-ins and your window.'],
       ['Unlimited tables', 'Add tables in batches, rename them, or retire a code.'],
       ['QR table stands', 'Printed acrylic stands are available at cost.'],
     ],
@@ -352,6 +446,7 @@ const ANALYTICS = [
   ['Scans by table', 'Which tables, rooms or spots get the most scans, and scans from your shared menu link.'],
   ['Most-viewed dishes', 'The dishes guests tap on most: your real bestsellers and the ones to push.'],
   ['Languages used', 'How many guests read your menu in Korean, Chinese, Japanese or Filipino.'],
+  ['Guest feedback', 'Average rating, a 5-to-1 star breakdown and the latest comments from guests.'],
 ];
 const ANALYTICS_SOON = [
   ['Sales by table and hour', 'Revenue from table orders, by table, hour and day.'],

@@ -149,9 +149,13 @@ test('owner signs up, builds a menu, and a guest scans a table', async () => {
   assert.match(r.text, /"al":\["Dairy"\]/);
   r = await req('/api/view', { method: 'POST', json: { v: 0, i: itemId } });
   assert.equal(r.status, 204);
-  const venueId = Number(((await req(`/t/${codes[0]}?preview=1`)).text.match(/"v":(\d+),"t"/) || [])[1]);
+  const venueId = Number(((await req(`/t/${codes[0]}?preview=1`)).text.match(/"v":(\d+),"tb"/) || [])[1]);
   r = await req('/api/view', { method: 'POST', json: { v: venueId, i: itemId } });
   assert.equal(r.status, 204);
+  r = await req('/api/feedback', { method: 'POST', json: { v: venueId, t: 0, r: 5, c: 'Great latte', l: 'en' } });
+  assert.equal(r.status, 200);
+  r = await req('/api/feedback', { method: 'POST', json: { v: venueId, r: 9 } });
+  assert.equal(r.status, 400);
   r = await req('/admin');
   assert.equal(r.status, 302, 'guest cannot open admin');
   cookie = saved;
@@ -159,6 +163,9 @@ test('owner signs up, builds a menu, and a guest scans a table', async () => {
   await new Promise((ok) => setTimeout(ok, 300));
   r = await req('/admin/analytics?days=7');
   assert.match(r.text, /1 menu opens/);
+  assert.match(r.text, /Great latte/);
+  r = await req('/admin/print-menu');
+  assert.match(r.text, /Spanish Latte/);
   assert.match(r.text, /Spanish Latte/);
 
   // Venue settings and languages.

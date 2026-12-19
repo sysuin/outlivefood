@@ -31,6 +31,8 @@ export function venueForm({ v, logoUrl, aiOn }) {
     <div><label>Venue name</label><input type="text" name="name" value="${v.name}" required></div>
     <div><label>Type</label><select name="venue_type">${VENUE_TYPES.map((t) => html`<option value="${t}" ${v.venue_type === t ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`)}</select></div>
   </div>
+  <label>Specials banner <span class="hint">optional, shown at the top of your menu, e.g. "Happy hour 4–7 PM: 2 San Miguel for ₱150"</span></label>
+  <input type="text" name="announcement" value="${v.announcement || ''}" maxlength="200">
   <label>Short tagline <span class="hint">shown under your name, e.g. "Filipino comfort food since 2015"</span></label>
   <input type="text" name="tagline" value="${v.tagline || ''}" maxlength="120">
   <label>Menu link</label>
@@ -79,6 +81,7 @@ export function menuPage({ v, categories, aiOn, freeAi }) {
   return html`
 <div class="row"><h1 style="font-size:2rem;margin:0">Menu</h1><span class="spacer"></span>
   <a class="btn ghost small" href="/admin/import">📷 Import from photo</a>
+  <a class="btn ghost small" href="/admin/print-menu" target="_blank">🖨 Paper menu</a>
   <a class="btn ghost small" href="/m/${v.slug}?preview=1" target="_blank">Preview ↗</a>
 </div>
 <p class="muted small">Tap the switch to mark a dish sold out. Change a price and it saves on its own.</p>
@@ -227,6 +230,7 @@ export function tablesPage({ v, tables, base, plan }) {
 <div class="row"><h1 style="font-size:2rem;margin:0">Tables & QR codes</h1><span class="spacer"></span>
   <a class="btn" href="/admin/print" target="_blank">🖨 Print table cards</a>
   <a class="btn ghost" href="/admin/print?layout=sticker" target="_blank">Print stickers</a>
+  <a class="btn ghost" href="/admin/print-menu" target="_blank">Paper menu (A4)</a>
 </div>
 <p class="muted">Each table, room or poolside spot gets its own permanent QR code. Print it once: you can change the menu any time and the code keeps working. Your plan allows ${plan.maxTables} codes.</p>
 <form method="post" action="/admin/tables" class="card row" style="align-items:flex-end;margin:16px 0">
@@ -286,7 +290,7 @@ ${cards.map(
 </div></body></html>`;
 }
 
-export function analyticsPage({ days, total, tableRows, byHour, dayRows, top, langRows }) {
+export function analyticsPage({ days, fb = [], total, tableRows, byHour, dayRows, top, langRows }) {
   const maxH = Math.max(1, ...byHour);
   const maxD = Math.max(1, ...dayRows.map((d) => d.n));
   const maxT = Math.max(1, ...tableRows.map((r) => r.n));
@@ -309,5 +313,43 @@ export function analyticsPage({ days, total, tableRows, byHour, dayRows, top, la
   <div class="card"><h3>By table</h3>${tableRows.length ? tableRows.map((r) => html`<div class="hbar"><span>${r.label}</span><div class="track"><div class="fill" style="width:${(r.n / maxT) * 100}%"></div></div><b>${r.n}</b></div>`) : html`<p class="muted">No scans yet.</p>`}</div>
   <div class="card"><h3>Most viewed dishes</h3>${top.length ? top.map((r) => html`<div class="hbar"><span>${r.name}</span><div class="track"><div class="fill" style="width:${(r.n / maxI) * 100}%"></div></div><b>${r.n}</b></div>`) : html`<p class="muted">Guests tap a dish to see more. Those taps show here.</p>`}</div>
 </div>
+<div class="card" style="margin-top:16px"><h3>Guest feedback</h3>
+  ${fb.length
+    ? html`<p><b style="font-size:1.6rem">${(fb.reduce((a, f) => a + f.rating, 0) / fb.length).toFixed(1)} ★</b> <span class="muted">average from ${fb.length} rating${fb.length > 1 ? 's' : ''}</span></p>
+      <div class="hbar-wrap">${[5, 4, 3, 2, 1].map((n) => { const k = fb.filter((f) => f.rating === n).length; return html`<div class="hbar"><span>${n} ★</span><div class="track"><div class="fill" style="width:${(k / fb.length) * 100}%"></div></div><b>${k}</b></div>`; })}</div>
+      ${fb.filter((f) => f.comment).slice(0, 20).map((f) => html`<div style="border-top:1px solid var(--line);padding:10px 0"><b>${'★'.repeat(f.rating)}</b> <span class="muted small">${f.label || 'Menu link'} · ${new Date(f.created_at + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ')}${f.lang && f.lang !== 'en' ? ` · ${(LANGUAGES[f.lang] || {}).label}` : ''}</span><p style="margin:4px 0 0">${f.comment}</p></div>`)}`
+    : html`<p class="muted">Guests can rate their visit at the bottom of your menu. Ratings and comments show here, and only you see them.</p>`}
+</div>
 ${langRows.length > 1 ? html`<div class="card" style="margin-top:16px"><h3>Languages used</h3>${langRows.map(([l, n]) => html`<span class="tag" style="margin-right:6px">${(LANGUAGES[l] || { label: l }).label}: ${n}</span>`)}</div>` : ''}`;
+}
+
+export function printMenu({ v, categories, qr, base, logoUrl }) {
+  const color = /^#[0-9a-f]{6}$/i.test(v.theme_color || '') ? v.theme_color : '#E4572E';
+  return html`<!doctype html><html><head><meta charset="utf-8"><title>Menu · ${v.name}</title>
+<style>
+@page{size:A4;margin:14mm}
+*{box-sizing:border-box}body{margin:0;font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;color:#1b1b1f}
+.bar{padding:12px;background:#fff8f0;border-bottom:1px solid #e9e2d8;display:flex;gap:10px;align-items:center;font-family:system-ui,sans-serif}
+.bar button{background:${raw(color)};color:#fff;border:0;border-radius:99px;padding:9px 18px;font-weight:700;cursor:pointer}
+@media print{.bar{display:none}}
+.page{max-width:780px;margin:0 auto;padding:28px}
+header{display:flex;align-items:center;gap:16px;border-bottom:2px solid ${raw(color)};padding-bottom:14px}
+header img{width:64px;height:64px;border-radius:12px;object-fit:cover}
+h1{font-size:2.2rem;margin:0}.tag{color:#666;margin:4px 0 0;font-style:italic}
+.cols{columns:2;column-gap:36px;margin-top:20px}
+section{break-inside:avoid;margin-bottom:18px}
+h2{font-size:1.15rem;text-transform:uppercase;letter-spacing:.12em;color:${raw(color)};margin:0 0 6px}
+.when{font:italic .8rem system-ui,sans-serif;color:#777;margin:-4px 0 6px}
+.it{margin:0 0 9px;break-inside:avoid}.it div{display:flex;gap:8px;align-items:baseline}
+.it b{font-size:1rem}.it .dots{flex:1;border-bottom:1px dotted #bbb;transform:translateY(-4px)}
+.it span.p{font-weight:700}.it p{margin:1px 0 0;font:.78rem/1.35 system-ui,sans-serif;color:#555}
+footer{display:flex;gap:16px;align-items:center;border-top:1px solid #ddd;margin-top:12px;padding-top:14px;font:.85rem system-ui,sans-serif;color:#444;break-inside:avoid}
+footer svg{width:110px;height:110px}
+</style></head><body>
+<div class="bar"><button onclick="print()">Print or save as PDF</button><span>A4, two columns. Short descriptions keep it to one or two pages.</span></div>
+<div class="page">
+<header>${logoUrl ? html`<img src="${logoUrl}" alt="">` : ''}<div><h1>${v.name}</h1>${v.tagline ? html`<p class="tag">${v.tagline}</p>` : ''}</div></header>
+<div class="cols">${categories.map((c) => html`<section><h2>${c.name}</h2>${c.available_from && c.available_to ? html`<p class="when">Served ${c.available_from}–${c.available_to}</p>` : ''}${c.items.map((i) => html`<div class="it"><div><b>${i.name}</b><span class="dots"></span><span class="p">${i.price_cents ? formatPeso(i.price_cents) : ''}</span></div>${parseJSON(i.details, {}).source_description || i.description ? html`<p>${String(parseJSON(i.details, {}).source_description || i.description).slice(0, 110)}</p>` : ''}</div>`)}</section>`)}</div>
+<footer>${raw(qr)}<div><b>Scan for photos, allergens and our menu in English, Filipino, 한국어, 中文 and 日本語</b><br>${base.replace(/^https?:\/\//, '')}/m/${v.slug}${v.wifi_name ? html`<br>Wi-Fi: ${v.wifi_name}` : ''}</div></footer>
+</div></body></html>`;
 }

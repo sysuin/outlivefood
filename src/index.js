@@ -46,7 +46,7 @@ app.use('*', async (c, next) => {
 
 // Block cross-site form posts (CSRF): Origin or Referer must be this site.
 app.use('*', async (c, next) => {
-  if (c.req.method === 'POST' && c.req.path !== '/api/view') {
+  if (c.req.method === 'POST' && c.req.path !== '/api/view' && c.req.path !== '/api/feedback') {
     const origin = c.req.header('origin') || c.req.header('referer') || '';
     let ok = false;
     try {
@@ -60,7 +60,7 @@ app.use('*', async (c, next) => {
 // Session, current user and venue.
 app.use('*', async (c, next) => {
   const p = c.req.path;
-  if (p.startsWith('/t/') || p.startsWith('/m/') || p.startsWith('/img/') || p === '/api/view') return next();
+  if (p.startsWith('/t/') || p.startsWith('/m/') || p.startsWith('/img/') || p === '/api/view' || p === '/api/feedback') return next();
   const s = await readSession(c);
   c.set('session', s);
   if (s.uid) {
@@ -236,6 +236,24 @@ app.post('/api/view', async (c) => {
   }
   return c.body(null, 204);
 });
+// Guest feedback from the menu: 1-5 stars and an optional comment. No names or contact details.
+const feedbackSeen = new Map(); // per-isolate: one rating per device per venue per hour
+app.post('/api/feedback', async (c) => {
+  let b = {};
+  try {
+    b = await c.req.json();
+  } catch {}
+  const v = Number(b.v);
+  const rating = Math.round(Number(b.r));
+  if (!v || !(rating >= 1 && rating <= 5) || isBot(c.req.header('user-agent'))) return c.json({ ok: false }, 400);
+  const key = `${c.req.header('cf-connecting-ip') || ''}:${v}`;
+  if (feedbackSeen.get(key) > now() - 3600000) return c.json({ ok: true });
+  feedbackSeen.set(key, now());
+  const t = b.t ? await q.get(c, 'SELECT id FROM venue_tables WHERE id = ? AND venue_id = ?', Number(b.t), v) : null;
+  await q.run(c, 'INSERT INTO feedback (venue_id, table_id, rating, comment, lang, created_at) SELECT id, ?, ?, ?, ?, ? FROM venues WHERE id = ?',
+    t ? t.id : null, rating, String(b.c || '').trim().slice(0, 1000) || null, L.LANGUAGES[b.l] ? b.l : null, now(), v);
+  return c.json({ ok: true });
+});
 app.get('/img/:id', async (c) => {
   const cache = caches.default;
   const key = new Request(`${new URL(c.req.url).origin}/img/${Number(c.req.param('id'))}?v=2`); // v2: photos are now shrunk to WebP
@@ -355,7 +373,7 @@ admin.post('/venue', async (c) => {
   await q.run(
     c,
     `UPDATE venues SET name = ?, slug = ?, venue_type = ?, tagline = ?, address = ?, map_url = ?, phone = ?, messenger = ?, viber = ?,
-     instagram = ?, facebook = ?, google_review_url = ?, wifi_name = ?, wifi_password = ?, hours = ?, languages = ?, theme_color = ?, logo_image_id = ?, cover_image_id = ?, cover_ai = ? WHERE id = ?`,
+     instagram = ?, facebook = ?, google_review_url = ?, wifi_name = ?, wifi_password = ?, hours = ?, languages = ?, theme_color = ?, logo_image_id = ?, cover_image_id = ?, cover_ai = ?, announcement = ? WHERE id = ?`,
     String(b.name || v.name).trim().slice(0, 120) || v.name,
     slug,
     L.VENUE_TYPES.includes(b.venue_type) ? b.venue_type : v.venue_type,
@@ -367,6 +385,7 @@ admin.post('/venue', async (c) => {
     logoId,
     coverId,
     coverAi,
+    nul(String(b.announcement || '').trim().slice(0, 200)),
     v.id
   );
   await flash(c, msg.type, msg.msg);
@@ -685,12 +704,21 @@ admin.get('/print', async (c) => {
   return c.html(A.printPage({ v, cards, layout: c.req.query('layout'), logoUrl: v.logo_image_id ? `/img/${v.logo_image_id}` : null }));
 });
 
+// Printable paper menu (A4) with the menu QR, for walk-ins, windows and guests who prefer paper.
+admin.get('/print-menu', async (c) => {
+  const v = V(c);
+  const categories = (await loadMenu(c, v.id)).filter((x) => x.items.length);
+  return c.html(A.printMenu({ v, categories, qr: await qrSvg(`${baseUrl(c)}/m/${v.slug}`), base: baseUrl(c), logoUrl: v.logo_image_id ? `/img/${v.logo_image_id}` : null }));
+});
+
 // Analytics (Philippine time)
 admin.get('/analytics', async (c) => {
   const v = V(c);
   const days = [7, 30, 90].includes(Number(c.req.query('days'))) ? Number(c.req.query('days')) : 30;
   const since = now() - days * 86400000;
-  const [scans, tables, top] = await Promise.all([
+  const [fb, scans, tables, top] = await Promise.all([
+    q.all(c, `SELECT f.rating, f.comment, f.lang, f.created_at, t.label FROM feedback f LEFT JOIN venue_tables t ON t.id = f.table_id
+              WHERE f.venue_id = ? AND f.created_at >= ? ORDER BY f.created_at DESC LIMIT 200`, v.id, since),
     q.all(c, 'SELECT table_id, lang, created_at FROM scans WHERE venue_id = ? AND created_at >= ?', v.id, since),
     q.all(c, 'SELECT id, label FROM venue_tables WHERE venue_id = ?', v.id),
     q.all(c, `SELECT i.name AS name, COUNT(*) AS n FROM item_views iv JOIN items i ON i.id = iv.item_id
@@ -714,7 +742,7 @@ admin.get('/analytics', async (c) => {
     const d = L.manilaParts(now() - i * 86400000).date;
     dayRows.push({ date: d, n: byDay.get(d) || 0 });
   }
-  return R(c, 'Analytics', 'analytics', A.analyticsPage({ days, total: scans.length, tableRows, byHour, dayRows, top, langRows: [...byLang].sort((a, b) => b[1] - a[1]) }));
+  return R(c, 'Analytics', 'analytics', A.analyticsPage({ days, fb, total: scans.length, tableRows, byHour, dayRows, top, langRows: [...byLang].sort((a, b) => b[1] - a[1]) }));
 });
 
 app.route('/admin', admin);
